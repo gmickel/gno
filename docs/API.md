@@ -2946,31 +2946,52 @@ document mutations (see [Host Paths and Remote Callers](#host-paths-and-remote-c
 }
 ```
 
-| Field        | Type    | Required | Description                          |
-| :----------- | :------ | :------- | :----------------------------------- |
-| `collection` | string  | Yes      | Target collection name               |
-| `relPath`    | string  | Yes      | Relative path within collection      |
-| `content`    | string  | Yes      | File content (markdown)              |
-| `overwrite`  | boolean | No       | Overwrite if exists (default: false) |
+| Field             | Type     | Required | Description                                                                |
+| :---------------- | :------- | :------- | :------------------------------------------------------------------------- |
+| `collection`      | string   | Yes      | Target collection name (case-insensitive)                                  |
+| `relPath`         | string   | No       | Relative path within the collection                                        |
+| `title`           | string   | No       | Note title; names the file when `relPath` is omitted                       |
+| `folderPath`      | string   | No       | Folder within the collection to create the note in                         |
+| `content`         | string   | No       | File content; an empty string creates an empty file                        |
+| `presetId`        | string   | No       | Note preset that scaffolds the content                                     |
+| `tags`            | string[] | No       | Tags written to the frontmatter of Markdown files                          |
+| `collisionPolicy` | string   | No       | What to do when the path is already indexed (default: `error`)             |
+| `overwrite`       | boolean  | No       | Replace a file that exists on disk but is not indexed yet (default: false) |
+
+Without `relPath`, GNO derives a Markdown filename from `title` (or
+`untitled`) inside `folderPath`. Without `content` or a preset, the file
+starts with a `# <title>` heading. `presetId` and `collisionPolicy` accept the
+same values as [Capture Note](#capture-note): `collisionPolicy` is `error`,
+`open_existing` (return the existing note), or `create_with_suffix` (pick the
+next free filename).
 
 **Response** (202 Accepted):
 
 ```json
 {
-  "uri": "file:///Users/you/notes/ideas/new-feature.md",
+  "uri": "gno://notes/ideas/new-feature.md",
   "path": "/Users/you/notes/ideas/new-feature.md",
   "jobId": "550e8400-e29b-41d4-a716-446655440000",
+  "relPath": "ideas/new-feature.md",
+  "created": true,
+  "openedExisting": false,
+  "createdWithSuffix": false,
   "note": "File created. Sync job started - poll /api/jobs/:id for status."
 }
 ```
 
+`jobId` is `null` when the sync was skipped because another job was running.
+With `collisionPolicy: "open_existing"` and an existing note, the response is
+`200` with `created: false`, `openedExisting: true`, and no `jobId`.
+
 **Errors**:
 
-| Code         | Status | Description                             |
-| :----------- | :----- | :-------------------------------------- |
-| `VALIDATION` | 400    | Missing collection, relPath, or content |
-| `NOT_FOUND`  | 404    | Collection does not exist               |
-| `CONFLICT`   | 409    | File exists and overwrite=false         |
+| Code         | Status | Description                                                                                                             |
+| :----------- | :----- | :---------------------------------------------------------------------------------------------------------------------- |
+| `VALIDATION` | 400    | Invalid JSON, missing collection, a field of the wrong type, unknown `presetId`, or invalid `tags` or `collisionPolicy` |
+| `VALIDATION` | 409    | Invalid path, or the path is already indexed and `collisionPolicy` is `error`                                           |
+| `NOT_FOUND`  | 404    | Collection does not exist                                                                                               |
+| `CONFLICT`   | 409    | File exists on disk and `overwrite` is false                                                                            |
 
 **Path Validation**:
 
