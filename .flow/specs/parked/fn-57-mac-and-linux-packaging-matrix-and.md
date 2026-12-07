@@ -54,11 +54,13 @@ Right now the repo has enough pieces to plausibly ship multiple packaging shapes
 
 ## Acceptance
 
-- [ ] macOS and Linux packaging targets are defined separately for CLI and desktop.
-- [ ] Support tiers are explicit by OS/architecture.
-- [ ] Artifact recommendations are recorded (tarball/dmg/pkg/AppImage/etc.).
-- [ ] Runtime bundling assumptions are documented.
-- [ ] Docs/release planning can reference the matrix without guesswork.
+- [x] macOS and Linux packaging targets are defined separately for CLI and desktop.
+- [x] Support tiers are explicit by OS/architecture.
+- [x] Artifact recommendations are recorded (tarball/dmg/pkg/AppImage/etc.).
+- [x] Runtime bundling assumptions are documented.
+- [x] Docs/release planning can reference the matrix without guesswork.
+
+Verified 2026-12-08: `docs/PACKAGING.md` holds the matrix, support tiers, artifact guidance and bundling assumptions, and `docs/INSTALLATION.md` and `docs/DESKTOP-BETA-ROLLOUT.md` link to it.
 
 ## References
 
@@ -68,13 +70,13 @@ Right now the repo has enough pieces to plausibly ship multiple packaging shapes
 - `/Users/gordon/work/gno/src/store/vector/sqlite-vec.ts`
 - `/Users/gordon/work/gno/src/store/sqlite/fts5-snowball.ts`
 
-## Remaining tasks
+## Tasks
 
-Carried over from the Flow-Next Classic task files when this repository moved to Flow. The task text is unchanged apart from heading levels.
+Carried over from the Flow-Next Classic task files when this repository moved to Flow. The task text is unchanged apart from heading levels. Tasks 1 and 2 are done. Task 3 is done except for its docs. The open docs criteria and tasks 4 and 5 went to new parked specs on 2026-12-08 (see the end of this section).
 
 ### Task 1: Define packaging targets and support tiers by platform
 
-_Classic status: todo (task file)._
+_Classic status: todo (task file). Verified done 2026-12-08: `docs/PACKAGING.md`._
 
 #### Description
 
@@ -93,11 +95,11 @@ Focus on:
 
 #### Acceptance
 
-- [ ] Platform matrix is written down for macOS and Linux.
-- [ ] CLI and desktop are treated as separate support surfaces.
-- [ ] Artifact recommendations are explicit.
-- [ ] Runtime dependency assumptions are explicit.
-- [ ] Result is concrete enough to drive docs and release work.
+- [x] Platform matrix is written down for macOS and Linux.
+- [x] CLI and desktop are treated as separate support surfaces.
+- [x] Artifact recommendations are explicit.
+- [x] Runtime dependency assumptions are explicit.
+- [x] Result is concrete enough to drive docs and release work.
 
 #### Done summary
 
@@ -112,7 +114,7 @@ Changes:
 
 ### Task 2: Build macOS signed/notarized desktop beta pipeline
 
-_Classic status: todo (task file)._
+_Classic status: todo (task file). Verified done 2026-12-08: `desktop/electrobun-shell/scripts/release-macos.ts` signs, notarizes, staples and checks with `codesign`, `stapler` and `spctl`; prerequisites are in `desktop/electrobun-shell/distribution/macos-signing-checklist.md`._
 
 #### Description
 
@@ -141,12 +143,12 @@ Keep the output focused on the current GNO desktop shell/runtime, not Sparkle or
 
 #### Acceptance
 
-- [ ] A repo-local macOS desktop release path exists (script or equivalent documented command path) for `desktop/electrobun-shell`.
-- [ ] The path signs with Developer ID + hardened runtime.
-- [ ] The path submits the app for notarization and staples the result.
-- [ ] The path verifies the final app or archive with `codesign`, `stapler validate`, and `spctl`.
-- [ ] Output artifact shape is explicit (`.zip`, `.dmg`, or both) and matches the packaging matrix.
-- [ ] Required signing/notarization prerequisites are documented in-repo.
+- [x] A repo-local macOS desktop release path exists (script or equivalent documented command path) for `desktop/electrobun-shell`.
+- [x] The path signs with Developer ID + hardened runtime.
+- [x] The path submits the app for notarization and staples the result.
+- [x] The path verifies the final app or archive with `codesign`, `stapler validate`, and `spctl`.
+- [x] Output artifact shape is explicit (`.zip`, `.dmg`, or both) and matches the packaging matrix.
+- [x] Required signing/notarization prerequisites are documented in-repo.
 
 #### Done summary
 
@@ -166,7 +168,7 @@ Local proof was run successfully with real Apple credentials and produced notari
 
 ### Task 3: Ship macOS desktop beta artifacts and release workflow
 
-_Classic status: todo (task file); after task 2._
+_Classic status: todo (task file); after task 2. Verified 2026-12-08: the `package-macos-desktop` job in `.github/workflows/publish.yml` builds, notarizes and launch-tests the DMG, and release v2.19.0 ships `gno-desktop-beta-2.19.0.dmg`. Not met: no doc tells testers where to download the macOS artifact, and the "Current status" in `docs/DESKTOP-BETA-ROLLOUT.md` still lists signing, notarization and the artifact pipeline as missing. Both moved to `macos-desktop-beta-install-docs-and-checklist`._
 
 #### Description
 
@@ -192,9 +194,9 @@ Do not overreach into a full Sparkle/appcast updater unless GNO actually needs t
 
 #### Acceptance
 
-- [ ] A GitHub Actions workflow or equivalent CI release path exists for macOS desktop beta artifacts.
-- [ ] Required release environment secrets/vars are documented.
-- [ ] The workflow uploads the chosen macOS desktop beta artifact(s) on release/tag builds.
+- [x] A GitHub Actions workflow or equivalent CI release path exists for macOS desktop beta artifacts.
+- [x] Required release environment secrets/vars are documented.
+- [x] The workflow uploads the chosen macOS desktop beta artifact(s) on release/tag builds.
 - [ ] The release docs specify where testers/users download the artifact and what is versioned/immutable.
 - [ ] `docs/DESKTOP-BETA-ROLLOUT.md` and related install docs reflect the real macOS beta release path.
 
@@ -209,57 +211,7 @@ What landed:
 - tagged release `v0.33.3` completed successfully with macOS desktop packaging, Windows desktop packaging, npm publish, and release creation
 - workflow pathing issues for macOS artifact upload were debugged and resolved through follow-up fixes
 
-### Task 4: Validate macOS desktop beta on clean-machine checklist
+### Tasks 4 and 5: moved
 
-_Classic status: todo (task file); after task 3._
-
-#### Description
-
-Create the operational validation pass for the macOS desktop beta after the build/release path exists.
-
-Use the clean-machine notarized-release validation patterns in `~/work/transcribe` as the model, but adapt them to GNO's desktop shell and local-runtime behavior.
-
-Scope:
-
-- define a macOS desktop-beta validation checklist
-- include installation from the shipped artifact, not from a local app bundle
-- verify first-run onboarding, add-folder flow, indexing, search, presets, deep links, singleton handoff, and file actions
-- verify Gatekeeper/notarization acceptance on a clean machine or clean-user-path install
-- record rollback/support expectations for a failed beta
-
-#### Acceptance
-
-- [ ] A macOS desktop-beta manual QA / clean-install checklist exists in-repo.
-- [ ] The checklist validates the shipped artifact, not just source checkout behavior.
-- [ ] The checklist includes Gatekeeper/notarization validation steps.
-- [ ] The checklist covers core desktop flows: onboarding, indexing, search, presets, deep links, and second-launch handoff.
-- [ ] The rollout doc includes explicit rollback/support notes for beta failures.
-
-### Task 5: Prove linux-x64 desktop runtime and artifact path
-
-_Classic status: todo (task file); after task 2._
-
-#### Description
-
-Prove or reject the first Linux desktop beta target after the macOS path is defined.
-
-The goal is not broad Linux support. The goal is one explicit proof target:
-
-- `linux-x64`
-- Ubuntu `22.04+`
-
-Scope:
-
-- build the packaged desktop shell/runtime on the chosen Linux baseline
-- verify packaged runtime behavior (`gno doctor --json`, core indexing/search path, extension loading)
-- confirm whether the current shell/runtime can produce a supportable Linux desktop artifact
-- choose the first Linux artifact shape (portable unpacked bundle vs AppImage-style path) based on what actually works
-- document exactly what remains experimental or unsupported
-
-#### Acceptance
-
-- [ ] Linux desktop validation is run on an explicit `linux-x64` baseline.
-- [ ] Packaged runtime proof covers `gno doctor`, indexing, search, `sqlite-vec`, and vendored `fts5-snowball` load.
-- [ ] The first Linux desktop artifact recommendation is explicit.
-- [ ] Unsupported Linux arches/distros are explicitly called out.
-- [ ] Docs are updated to reflect whether Linux desktop remains experimental or graduates to beta.
+- Task 4 (validate the macOS desktop beta on a clean-machine checklist), with task 3's open docs criteria, is now the parked spec `macos-desktop-beta-install-docs-and-checklist`.
+- Task 5 (prove the linux-x64 desktop runtime and artifact path) is now the parked spec `linux-x64-desktop-runtime-proof`.
