@@ -44,6 +44,13 @@ The Evalite suites are useful for retrieval-quality work, but they are no longer
 - Evalite CLI discovery behavior may require a wrapper script rather than config-only changes.
 - Ask-mode failures may expose a real citation regression beyond runner ergonomics.
 
+## Status on 2026-12-08
+
+Checked against `main` at v2.19.0 (d73aa741) during the move to Flow; read from code, docs and history, not re-run.
+
+- Met: no release gate runs Evalite. `prerelease` excludes it, and `.github/CONTRIBUTING.md` marks it opt-in.
+- Not met: nothing stops Evalite from finding eval files outside the repository's own `evals/` (for example copies under `.claude/worktrees`). That was inferred from Evalite's `**/*.eval.?(m)ts` discovery and not run. The ask eval skips only when `OPENAI_API_KEY` is missing and has no hardware or memory check.
+
 ## Remaining tasks
 
 Carried over from the Flow-Next Classic task files when this repository moved to Flow. The task text is unchanged apart from heading levels.

@@ -43,6 +43,16 @@ Keep automated dependency maintenance green while two non-routine upgrades are h
 - Oxlint 1.76.0 declares `oxlint-tsgolint >=7.0.2001`; the old 0.11.5 pin panics on `typescript/consistent-return`.
 - Ajv 8.20.0 plus `ajv-formats` 3.0.1 currently resolves as two Ajv installations under Bun 1.3.14.
 
+## Status on 2026-12-08
+
+Checked against `main` at v2.19.0 (d73aa741) during the move to Flow; read from code, docs and history, not re-run.
+
+- Met (part of task 2): Ajv 8.20.0 is pinned and `bun.lock` holds a single Ajv copy (98fd4eb1, #217, v2.0.0).
+- Not met:
+  - The Ajv Dependabot ignore is still in `.github/dependabot.yml`.
+  - Task 1 (lint toolchain): Ultracite 7.1.5, Oxlint 1.43.0 and Oxfmt 0.28.0 are unchanged, and the four lint-toolchain ignores remain.
+  - Task 3: advisories are not mapped to owners. `package.json` has two overrides from #217, with no rationale recorded.
+
 ## Remaining tasks
 
 Carried over from the Flow-Next Classic task files when this repository moved to Flow. The task text is unchanged apart from heading levels.

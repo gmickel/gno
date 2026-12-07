@@ -37,7 +37,7 @@ Carried over from the Flow-Next Classic task files when this repository moved to
 
 ### Task 1: Run multilingual-boost dataset experiment
 
-_Classic status: todo (task file)._
+_Classic status: todo (task file). Verified done 2026-12-08: the dataset `research/finetune/data/mlx-multilingual-boost/`, the run config `research/finetune/configs/mlx-qwen3-1.7b-run6.yaml` and the run record `research/finetune/runs/2026-03-09-mlx-run6.md` (best validation loss 0.675 at iteration 300; rejected for promotion) landed in ebbdbf9f (v0.22.0). The "Blocked: stale claim" summary below predates that check. This task was the spec's only defined work, so the spec is finished._
 
 #### Description
 

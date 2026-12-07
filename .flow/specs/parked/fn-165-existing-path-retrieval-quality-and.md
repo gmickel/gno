@@ -123,3 +123,10 @@ Evidence records retain source, fixture, model and configuration identities; det
 | R5 | TBD during task breakdown |
 | R6 | TBD during task breakdown |
 | R7 | TBD during task breakdown |
+
+## Status on 2026-12-08
+
+Checked against `main` at v2.19.0 (d73aa741) during the move to Flow; read from code, docs and history, not re-run.
+
+- Most of R3's cost concern was overtaken by fn-216 (#304, v2.11.0), which removed the vector-stage cost (one search went from about 17 s to about 70 ms). The spec's own warm/fresh, multi-route comparison was never run.
+- R1, R2 and R4–R6 are not met. The top lexical hit is still forced first in rerank, and fusion still uses the best rank across expansions.
