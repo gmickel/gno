@@ -1,55 +1,7 @@
 {
-  "$schema": "https://flow-next.dev/schema/flow-config.schema.json",
-  "chart": {
-    "claimStaleAfter": 24,
-    "maxDecisions": 12
-  },
-  "land": {
-    "mergeVerdictCommand": "",
-    "patienceMinutes": 0
-  },
-  "memory": {
-    "enabled": true
-  },
-  "pilot": {
-    "autonomy": "ready",
-    "gateClasses": []
-  },
-  "pipeline": {
-    "qa": "on"
-  },
-  "planSync": {
-    "crossEpic": true,
-    "crossSpec": false,
-    "enabled": false
-  },
-  "review": {
-    "backend": "none",
-    "maxIterations": 8
-  },
-  "scouts": {
-    "github": false
-  },
   "tracker": {
-    "charts": "off",
-    "conflictTiebreak": "always-ask",
-    "enabled": false,
-    "perEvent": {
-      "capture": "reconcile",
-      "completionReview": "reconcile",
-      "interview": "reconcile",
-      "land": {
-        "merged": "off"
-      },
-      "makePr": "comment",
-      "plan": "reconcile",
-      "qa": "off",
-      "resolvePr": "comment",
-      "work": {
-        "done": "comment",
-        "firstClaim": "push"
-      }
-    },
+    "type": null,
+    "readyState": null,
     "perTracker": {
       "apiVersion": null,
       "authScheme": null,
@@ -64,8 +16,6 @@
       "statusMap": {},
       "teamId": "ccfc7aae-89d7-417a-a58f-8b32cae471d9"
     },
-    "provenance": "discovery ceremony 2026-06-05; confirmed by Gordon; signals: Linear MCP present, GNO team named; gh auth present from setup; LINEAR_API_KEY not required",
-    "readyState": null,
     "resolved": {
       "capabilities": {
         "attachments": true,
@@ -96,10 +46,6 @@
         "destination": "2026-08-05T09:35:39.644707Z",
         "destination.stateIds": "2026-08-17T06:35:39.797697Z"
       }
-    },
-    "specIds": "flow",
-    "staleAfterHours": 24,
-    "type": null,
-    "version": 1
+    }
   }
 }
