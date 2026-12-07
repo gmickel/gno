@@ -16,7 +16,7 @@ From fn-57 task 4: "Create the operational validation pass for the macOS desktop
 <!-- scope: both -->
 
 - **R1:** The release docs say where testers download the macOS desktop beta artifact and what is versioned and immutable (fn-57 task 3). No error surface beyond the doc being wrong.
-- **R2:** `docs/DESKTOP-BETA-ROLLOUT.md` and related install docs describe the real macOS beta release path, and the doc no longer lists signing, notarization or the artifact pipeline as missing (fn-57 task 3). No error surface beyond the doc being wrong.
+- **R2:** `docs/DESKTOP-BETA-ROLLOUT.md` and related install docs describe the real macOS beta release path (fn-57 task 3). No error surface beyond the doc being wrong.
 - **R3:** A macOS desktop-beta manual QA / clean-install checklist exists in-repo and validates the shipped artifact, not just source checkout behavior. Errors: the checklist states what counts as a failed install (Gatekeeper rejection, launch crash, missing runtime) and points to R5.
 - **R4:** The checklist includes Gatekeeper/notarization validation steps and covers core desktop flows: first-run onboarding, add-folder, indexing, search, presets, deep links, singleton / second-launch handoff, and file actions. No error surface beyond R3.
 - **R5:** The rollout doc includes explicit rollback/support notes for beta failures. No error surface beyond the doc being wrong.
@@ -35,6 +35,7 @@ Already in place on 2026-12-08 (inferred from reading the repo, not re-run):
 
 - The `package-macos-desktop` job in `.github/workflows/publish.yml` signs, notarizes and staples the DMG, then launches it in self-test mode from the mounted DMG on a clean Apple Silicon runner (fn-116). Release v2.19.0 ships `gno-desktop-beta-2.19.0.dmg` as a GitHub release asset.
 - `docs/DESKTOP-BETA-ROLLOUT.md` already has a rollback checklist and a support handoff section, so R5 may need only a check and small additions.
+- On 2026-12-08 the stale "still missing" items (Apple signing identity, notarization credentials, the installer and artifact pipeline) were deleted from `docs/DESKTOP-BETA-ROLLOUT.md`. The doc still does not describe the release path itself.
 - `docs/WINDOWS.md` names the Windows desktop asset on the latest GitHub release. No macOS doc does the same yet.
 
 The automated clean-runner launch check proves the artifact starts. It does not exercise onboarding, indexing, search, deep links or second-launch handoff, which is why R3 and R4 stay manual.

@@ -168,7 +168,7 @@ Local proof was run successfully with real Apple credentials and produced notari
 
 ### Task 3: Ship macOS desktop beta artifacts and release workflow
 
-_Classic status: todo (task file); after task 2. Verified 2026-12-08: the `package-macos-desktop` job in `.github/workflows/publish.yml` builds, notarizes and launch-tests the DMG, and release v2.19.0 ships `gno-desktop-beta-2.19.0.dmg`. Not met: no doc tells testers where to download the macOS artifact, and the "Current status" in `docs/DESKTOP-BETA-ROLLOUT.md` still lists signing, notarization and the artifact pipeline as missing. Both moved to `macos-desktop-beta-install-docs-and-checklist`._
+_Classic status: todo (task file); after task 2. Verified 2026-12-08: the `package-macos-desktop` job in `.github/workflows/publish.yml` builds, notarizes and launch-tests the DMG, and release v2.19.0 ships `gno-desktop-beta-2.19.0.dmg`. Not met: no doc tells testers where to download the macOS artifact, and `docs/DESKTOP-BETA-ROLLOUT.md` does not describe the release path (its stale "missing signing, notarization and artifact pipeline" lines were deleted the same day). Both moved to `macos-desktop-beta-install-docs-and-checklist`._
 
 #### Description
 
