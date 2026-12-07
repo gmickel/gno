@@ -1,3 +1,8 @@
+---
+id: fn-173-preserve-mcp-retrieval-coverage-warnings
+title: Preserve MCP retrieval coverage warnings
+---
+
 # Preserve retrieval coverage warnings for MCP agents
 
 ## Goal & Context

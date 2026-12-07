@@ -1,3 +1,9 @@
+---
+id: fn-236-two-stage-quantized-vec0-with-exact
+title: Two-stage quantized vec0 with exact float32 rescore
+after: [fn-235-bit-coarse-vec0-mirror-with-exact]
+---
+
 # Two-stage quantized vec0 with exact float32 rescore (superseded)
 
 ## Goal & Context

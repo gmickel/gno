@@ -1,3 +1,8 @@
+---
+id: fn-69-evaluate-gemma-4-e2b-it-for-compact
+title: Evaluate Gemma 4 E2B-it for compact local answer generation
+---
+
 # fn-69-evaluate-gemma-4-e2b-it-for-compact Evaluate Gemma 4 E2B-it for compact local answer generation
 
 ## Overview
@@ -172,3 +177,168 @@ Publish the recommendation and any required follow-up path.
 - `docs/CLI.md`
 - `research/embeddings/README.md`
 - `website/features/benchmarks.md`
+
+## Remaining tasks
+
+Carried over from the Flow-Next Classic task files when this repository moved to Flow. The task text is unchanged apart from heading levels.
+
+### Task 1: Extend compact answer benchmark lane for local `gen` challengers
+
+_Classic status: todo (task file)._
+
+#### Description
+
+Extend the answer benchmark path so GNO can evaluate compact answer-model
+challengers cleanly.
+
+Start here:
+
+- `evals/ask.eval.ts`
+- `evals/fixtures/ask-cases.json`
+- `evals/helpers/retrieval-candidate-benchmark.ts`
+- `docs/CONFIGURATION.md`
+
+Requirements:
+
+- benchmark the real answer-generation path, not a detached chat prompt
+- keep retrieval fixed or mocked in a way that isolates answer quality
+- make challenger-vs-incumbent comparison easy to repeat
+- include latency in the output
+- include cases that matter for GNO specifically:
+  - grounded answers with citations
+  - markdown-heavy content
+  - structured/table-like content
+  - code-ish technical content
+
+Deliverables:
+
+- new or extended benchmark helper for compact `gen` candidates
+- durable result artifact format
+- at least one test covering the new benchmark path
+
+#### Acceptance
+
+- [ ] GNO has a repeatable compact answer benchmark lane for `gen` challengers.
+- [ ] The lane exercises the real answer-generation flow.
+- [ ] Output includes answer-quality and latency signal.
+- [ ] Benchmark coverage includes structured/technical answer cases.
+
+### Task 2: Run Gemma 4 E2B-it vs the current compact answer model
+
+_Classic status: todo (task file); after task 1._
+
+#### Description
+
+Run the actual benchmark comparison.
+
+Start here:
+
+- task `.1` output
+- `src/config/types.ts`
+- `evals/ask.eval.ts`
+- `research/embeddings/README.md`
+
+Core comparison:
+
+- challenger: `Gemma 4 E2B-it`
+- incumbent: current compact shipped `gen` model
+
+Requirements:
+
+- use the real GNO answer-generation flow
+- record answer quality and latency
+- document the exact runtime artifact used:
+  - GGUF URI
+  - quant
+  - local vs remote path if relevant
+- keep the comparison fair:
+  - same prompt path
+  - same retrieval inputs
+  - same answer token budget
+
+Required outputs:
+
+- baseline artifact for incumbent
+- challenger artifact for Gemma 4 E2B-it
+- human-readable summary
+
+#### Acceptance
+
+- [ ] Gemma 4 E2B-it is benchmarked against the current compact answer model.
+- [ ] Comparison uses the real GNO answer path.
+- [ ] Results include quality and latency, not quality alone.
+- [ ] The exact tested Gemma runtime artifact is recorded.
+
+### Task 3: Assess runtime fit and preset viability
+
+_Classic status: todo (task file); after task 2._
+
+#### Description
+
+Translate the benchmark result into a product recommendation.
+
+Start here:
+
+- task `.2` output
+- `src/config/types.ts`
+- `docs/CONFIGURATION.md`
+- `website/features/benchmarks.md`
+
+This task must answer:
+
+- does Gemma 4 E2B-it fit the slim / slim-tuned lane in practice?
+- is the GGUF footprint acceptable for that lane?
+- is the latency acceptable for local answer generation?
+- does it improve table/structured answer behavior enough to matter?
+- if it is too large for slim, is it still a candidate for balanced/quality or
+  only for custom/remote setups?
+
+Required output:
+
+- one explicit recommendation:
+  - no-go
+  - optional/custom model recommendation
+  - shipped preset candidate
+  - candidate for a larger preset lane only
+
+#### Acceptance
+
+- [ ] The task produces an explicit preset-fit recommendation.
+- [ ] Recommendation considers size and latency, not just answer quality.
+- [ ] The result says whether Gemma fits slim/slim-tuned, another preset, or only custom/remote usage.
+
+### Task 4: Publish the outcome and any follow-up path
+
+_Classic status: todo (task file); after tasks 2, 3._
+
+#### Description
+
+Close the loop once benchmark and runtime-fit evidence exist.
+
+Start here:
+
+- `README.md`
+- `docs/CONFIGURATION.md`
+- `docs/CLI.md`
+- `website/features/benchmarks.md`
+- `research/embeddings/README.md`
+
+Requirements:
+
+- publish the benchmark outcome clearly
+- do not overstate the result
+- if Gemma is only good as a custom/remote option, say that plainly
+- if Gemma looks like a real preset/default candidate, point to the follow-up
+  implementation epic rather than silently changing defaults here
+
+Possible outcomes:
+
+1. no change
+2. optional Gemma guide/recommendation only
+3. follow-up epic for preset/default adoption
+
+#### Acceptance
+
+- [ ] Docs state clearly whether Gemma 4 E2B-it is a no-go, optional model, or shipped-preset candidate.
+- [ ] Recommendation is consistent across README, config docs, and benchmark pages.
+- [ ] Any suggested model change is explicitly deferred to a follow-up implementation epic unless already approved.

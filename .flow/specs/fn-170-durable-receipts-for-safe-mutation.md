@@ -1,3 +1,8 @@
+---
+id: fn-170-durable-receipts-for-safe-mutation
+title: Durable receipts for safe mutation retries
+---
+
 # Durable receipts for safe mutation retries
 
 ## Goal & Context

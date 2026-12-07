@@ -1,3 +1,8 @@
+---
+id: fn-1
+title: Raycast Extension (macOS GUI)
+---
+
 # EPIC 13: Raycast extension (macOS GUI layer)
 
 **Migrated from:** gno-ub9

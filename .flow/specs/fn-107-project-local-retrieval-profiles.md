@@ -1,3 +1,13 @@
+---
+id: fn-107-project-local-retrieval-profiles
+title: Project-Local Retrieval Profiles
+tracker:
+  id: "0e6ddafa-e9d8-41a7-9a25-66fccf25690e"
+  identifier: "GNO-17"
+  url: "https://linear.app/gmickel/issue/GNO-17"
+after: [fn-106-browser-clipper-with-provenance]
+---
+
 # fn-107 Project-Local Retrieval Profiles
 
 ## Goal & Context

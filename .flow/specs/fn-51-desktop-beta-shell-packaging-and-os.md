@@ -1,3 +1,9 @@
+---
+id: fn-51-desktop-beta-shell-packaging-and-os
+title: "Desktop Beta: Shell Packaging and OS Integration"
+after: [fn-41-document-workspace-foundation-for, fn-50-desktop-beta-native-runtime-evaluation, fn-49-desktop-beta-runtime-and-model-bootstrap]
+---
+
 # Desktop Beta: Shell Packaging and OS Integration
 
 ## Overview

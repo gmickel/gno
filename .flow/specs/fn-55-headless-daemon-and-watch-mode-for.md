@@ -1,3 +1,8 @@
+---
+id: fn-55-headless-daemon-and-watch-mode-for
+title: Headless daemon and watch mode for continuous indexing
+---
+
 # Headless daemon and watch mode for continuous indexing
 
 ## Goal

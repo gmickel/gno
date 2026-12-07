@@ -1,3 +1,8 @@
+---
+id: fn-179-google-shared-drives-and-sharepoint
+title: Google Shared Drives and SharePoint library source availability
+---
+
 # Google Shared Drives and SharePoint library source availability
 
 ## Overview

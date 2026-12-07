@@ -1,3 +1,9 @@
+---
+id: fn-58-cross-collection-tree-browse-workspace
+title: Cross-Collection Tree Browse Workspace
+after: [fn-45-desktop-beta-workspace-navigation, fn-53-desktop-beta-app-level-tabs-and-multi]
+---
+
 # fn-58-cross-collection-tree-browse-workspace Cross-Collection Tree Browse Workspace
 
 ## Overview

@@ -1,3 +1,9 @@
+---
+id: fn-153-publishing-permissions-public
+title: Publishing permissions, public revocation, and a usable Studio
+after: [fn-154-gno-20-release-dependency-sweep-and]
+---
+
 # Publishing permissions, public revocation, and a usable Studio
 
 ## Goal & Context

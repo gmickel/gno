@@ -1,3 +1,8 @@
+---
+id: fn-232-lossless-cli-serve-watcher-web-ui-and
+title: Lossless CLI, serve, watcher, Web UI, and MCP performance
+---
+
 # Lossless CLI, serve, watcher, Web UI, and MCP performance
 
 ## Conversation Evidence

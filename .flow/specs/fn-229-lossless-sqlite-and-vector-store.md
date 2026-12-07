@@ -1,3 +1,8 @@
+---
+id: fn-229-lossless-sqlite-and-vector-store
+title: Lossless SQLite and vector store performance
+---
+
 # Lossless SQLite and vector store performance
 
 ## Conversation Evidence

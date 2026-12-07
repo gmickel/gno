@@ -1,3 +1,9 @@
+---
+id: fn-131-slim-mcp-core-tool-profile-and-mcp-2026
+title: Slim MCP core tool profile and MCP 2026-07-28 dual-speak
+after: [fn-130-memory-slice-rememberrecall-contracts]
+---
+
 ## Goal & Context
 
 Cut the MCP surface cost and close the protocol gap. Today GNO advertises 25 read tools by default (plus 15 write behind the flag) and speaks MCP protocol 2025-11-25. qmd advertises 4 tools and speaks 2026-07-28 — every extra tool definition is context rent an agent pays each session, and the playbook itself already steers agents to a handful of tools. Strategy note gap 2 (vault: GNO Competitive Gap Analysis 2026-09).

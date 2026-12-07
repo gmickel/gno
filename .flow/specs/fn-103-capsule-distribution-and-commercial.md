@@ -1,3 +1,13 @@
+---
+id: fn-103-capsule-distribution-and-commercial
+title: Capsule Distribution and Commercial Proof
+tracker:
+  id: "c7c6a542-2e3b-47b5-b334-6da6f706aea3"
+  identifier: "GNO-24"
+  url: "https://linear.app/gmickel/issue/GNO-24"
+after: [fn-102-knowledge-delta-and-capsule]
+---
+
 # fn-103 Capsule Distribution and Commercial Proof
 
 ## Goal & Context

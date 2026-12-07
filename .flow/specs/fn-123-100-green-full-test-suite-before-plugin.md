@@ -1,3 +1,8 @@
+---
+id: fn-123-100-green-full-test-suite-before-plugin
+title: "100% green full test suite before plugin release"
+---
+
 # 100% green full test suite before the GNO Recall marketplace release
 
 ## Problem

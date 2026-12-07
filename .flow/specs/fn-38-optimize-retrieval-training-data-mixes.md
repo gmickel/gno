@@ -1,3 +1,8 @@
+---
+id: fn-38-optimize-retrieval-training-data-mixes
+title: Optimize retrieval training data mixes
+---
+
 # fn-38-optimize-retrieval-training-data-mixes Optimize retrieval training data mixes
 
 ## Overview
@@ -25,3 +30,30 @@ TBD
 ## References
 
 - TBD
+
+## Remaining tasks
+
+Carried over from the Flow-Next Classic task files when this repository moved to Flow. The task text is unchanged apart from heading levels.
+
+### Task 1: Run multilingual-boost dataset experiment
+
+_Classic status: todo (task file)._
+
+#### Description
+
+TBD
+
+#### Acceptance
+
+Run the first targeted data-mix experiment using the new mix-variant tooling. Start with the multilingual-boost mix because multilingual retrieval is a known weakness and a likely source of lift.
+
+Acceptance:
+
+- build a variant dataset from the multilingual-boost mix
+- launch a real training run against that variant dataset
+- record the run config and rationale in the sandbox run history
+- verify the run starts cleanly and reaches at least the first validation checkpoint
+
+#### Done summary
+Blocked:
+Stale claim from 2026-03-09. No active Flow run and no implementation, review, or sync evidence. Gordon confirmed no task should currently be in progress.

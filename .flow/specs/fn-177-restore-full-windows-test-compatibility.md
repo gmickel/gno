@@ -1,3 +1,8 @@
+---
+id: fn-177-restore-full-windows-test-compatibility
+title: Restore full Windows test compatibility
+---
+
 # Restore full Windows test compatibility
 
 ## Goal

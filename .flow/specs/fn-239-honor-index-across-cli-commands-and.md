@@ -1,3 +1,8 @@
+---
+id: fn-239-honor-index-across-cli-commands-and
+title: "Honor --index across CLI commands and clarify mismatch error (#369)"
+---
+
 # Honor --index across CLI commands and clarify mismatch error (#369)
 
 ## Problem

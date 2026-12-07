@@ -1,3 +1,9 @@
+---
+id: fn-148-eligible-candidates-before-retrieval
+title: Eligible candidates before retrieval top-K
+after: [fn-143-paired-retrieval-quality-and-resource]
+---
+
 # Eligible candidates before retrieval top-K
 
 ## Conversation Evidence

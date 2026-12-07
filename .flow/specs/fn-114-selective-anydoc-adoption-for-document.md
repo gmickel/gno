@@ -1,3 +1,8 @@
+---
+id: fn-114-selective-anydoc-adoption-for-document
+title: Selective AnyDoc adoption for document conversion
+---
+
 ## Conversation Evidence
 
 > user (turn 1): "Would this be a better option for gno, check"

@@ -1,3 +1,9 @@
+---
+id: fn-144-native-recovery-and-idle-inference
+title: Native recovery and idle inference reclamation
+after: [fn-143-paired-retrieval-quality-and-resource]
+---
+
 # Native recovery and idle inference reclamation
 
 ## Conversation Evidence

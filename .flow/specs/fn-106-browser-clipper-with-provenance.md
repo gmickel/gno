@@ -1,3 +1,13 @@
+---
+id: fn-106-browser-clipper-with-provenance
+title: Browser Clipper with Provenance
+tracker:
+  id: "b2dab3ba-b666-4f6f-bc0c-3d66576318fa"
+  identifier: "GNO-18"
+  url: "https://linear.app/gmickel/issue/GNO-18"
+after: [fn-105-verified-folder-setup]
+---
+
 # fn-106 Browser Clipper with Provenance
 
 ## Goal & Context

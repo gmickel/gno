@@ -1,3 +1,9 @@
+---
+id: fn-134-memory-eval-suite-as-the-adapter-gate
+title: Memory eval suite as the adapter gate (dogfood-in-a-box)
+after: [fn-130-memory-slice-rememberrecall-contracts]
+---
+
 ## Goal & Context
 
 Replace calendar-time human dogfooding as the gate between the memory slice (fn-130) and the harness adapters with an automated eval suite: if the memory contracts pass defined thresholds on scripted workloads, adapter work proceeds. Uses the repo's existing Evalite v1 setup (evals/, local-only, opt-in, temp DB per run — per repo eval conventions; no CI integration).

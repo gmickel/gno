@@ -1,3 +1,8 @@
+---
+id: fn-71-bundled-image-attachments-in-publish-export
+title: Bundled image attachments in publish export
+---
+
 # fn-71 Bundled image attachments in publish export
 
 ## Goal & Context

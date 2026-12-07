@@ -1,3 +1,12 @@
+---
+id: fn-84-typed-graph-traversal-and-retrieval
+title: Typed graph traversal and retrieval diagnostics
+tracker:
+  id: "c52bb892-cd3c-4549-b439-989dbfb321fd"
+  identifier: "GNO-2"
+  url: "https://linear.app/gmickel/issue/GNO-2"
+---
+
 # Typed graph traversal and retrieval diagnostics
 
 ## Overview

@@ -1,3 +1,8 @@
+---
+id: fn-36-autonomous-retrieval-model-research
+title: Autonomous retrieval model research harness
+---
+
 # Autonomous Retrieval Model Research Harness
 
 ## Goal

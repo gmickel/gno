@@ -1,3 +1,13 @@
+---
+id: fn-85-agent-recipes-and-ingestion-workflow
+title: Agent recipes and ingestion workflow playbooks
+tracker:
+  id: "1a6629d0-fe5d-44ca-bf71-ee7da421b5fe"
+  identifier: "GNO-3"
+  url: "https://linear.app/gmickel/issue/GNO-3"
+after: [fn-82-second-brain-capture-and-provenance, fn-83-second-brain-page-types-and-synthesis, fn-84-typed-graph-traversal-and-retrieval]
+---
+
 # Agent recipes and ingestion workflow playbooks
 
 ## Overview

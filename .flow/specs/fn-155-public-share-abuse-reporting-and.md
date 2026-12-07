@@ -1,3 +1,9 @@
+---
+id: fn-155-public-share-abuse-reporting-and
+title: Public-share abuse reporting and administrator takedown
+after: [fn-153-publishing-permissions-public]
+---
+
 # Public-share abuse reporting and administrator takedown
 
 ## Goal & Context

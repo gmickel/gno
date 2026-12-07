@@ -1,3 +1,12 @@
+---
+id: fn-88-fix-evalite-eval-runner-ergonomics
+title: Fix Evalite eval runner ergonomics
+tracker:
+  id: "d66808ba-530f-4487-9ddc-1381e9b3a06c"
+  identifier: "GNO-5"
+  url: "https://linear.app/gmickel/issue/GNO-5"
+---
+
 # Fix Evalite eval runner ergonomics
 
 ## Problem
@@ -34,3 +43,22 @@ The Evalite suites are useful for retrieval-quality work, but they are no longer
 
 - Evalite CLI discovery behavior may require a wrapper script rather than config-only changes.
 - Ask-mode failures may expose a real citation regression beyond runner ergonomics.
+
+## Remaining tasks
+
+Carried over from the Flow-Next Classic task files when this repository moved to Flow. The task text is unchanged apart from heading levels.
+
+### Task 1: Make Evalite opt-in and deterministic
+
+_Classic status: todo (task file)._
+
+#### Description
+
+Make the Evalite runner safe to use on demand without making releases depend on it. The current known failures are: Evalite discovers duplicate suites under `.claude/worktrees/**`; ask-mode generation can fail local hardware with node-llama-cpp VRAM/context errors; and a focused ask eval produced zero-citation answers.
+
+#### Acceptance
+
+- [ ] Standard release docs/checklists do not require `bun run eval`.
+- [ ] Evalite commands run only canonical repo eval files, not `.claude/worktrees/**` duplicates.
+- [ ] Ask eval either passes with citation-bearing answers on supported hardware or skips with clear resource diagnostics.
+- [ ] Runner behavior and hardware expectations are documented for explicit opt-in use.

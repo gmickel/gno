@@ -1,3 +1,12 @@
+---
+id: gno-27-fast-reliable-watcher-reconciliation
+title: Fast, reliable watcher reconciliation
+tracker:
+  id: "86c4a96d-853b-4250-9008-7f154ea2f6f1"
+  identifier: "GNO-27"
+  url: "https://linear.app/gmickel/issue/GNO-27"
+---
+
 # Fast, reliable watcher reconciliation
 
 ## Conversation Evidence

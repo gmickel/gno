@@ -1,3 +1,8 @@
+---
+id: fn-190-resident-background-embedding-strands-a
+title: Resident background embedding strands a pending backlog
+---
+
 # Resident background embedding strands a pending backlog
 
 ## Goal & Context

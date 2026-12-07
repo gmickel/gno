@@ -1,3 +1,8 @@
+---
+id: fn-237-owner-aware-vector-garbage-collection
+title: Owner-aware vector garbage collection
+---
+
 # Owner-aware vector garbage collection
 
 ## Conversation Evidence

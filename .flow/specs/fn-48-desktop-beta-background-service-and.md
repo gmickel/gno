@@ -1,3 +1,9 @@
+---
+id: fn-48-desktop-beta-background-service-and
+title: "Desktop Beta: Background Service and Watch Hardening"
+after: [fn-41-document-workspace-foundation-for, fn-42-desktop-beta-onboarding-and-health]
+---
+
 # Desktop Beta: Background Service and Watch Hardening
 
 ## Overview

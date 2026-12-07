@@ -1,3 +1,9 @@
+---
+id: fn-186-session-import-throughput
+title: Session import throughput
+after: [fn-171-native-agent-session-ingestion]
+---
+
 # Session import throughput
 
 ## Goal & Context

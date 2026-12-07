@@ -1,3 +1,8 @@
+---
+id: fn-112-native-pdfjs-document-renderer
+title: Native PDF.js Document Renderer
+---
+
 # fn-112-native-pdfjs-document-renderer Native PDF.js Document Renderer
 
 ## Overview

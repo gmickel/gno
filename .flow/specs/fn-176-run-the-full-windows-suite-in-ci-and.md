@@ -1,3 +1,8 @@
+---
+id: fn-176-run-the-full-windows-suite-in-ci-and
+title: Run the full Windows suite in CI and releases
+---
+
 # Run the full Windows suite in CI and releases
 
 ## Goal

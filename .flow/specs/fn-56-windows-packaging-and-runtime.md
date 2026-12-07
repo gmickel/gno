@@ -1,3 +1,9 @@
+---
+id: fn-56-windows-packaging-and-runtime
+title: Windows packaging and runtime validation for GNO
+after: [fn-51-desktop-beta-shell-packaging-and-os, fn-52-desktop-beta-signed-distribution]
+---
+
 # fn-56-windows-packaging-and-runtime Windows packaging and runtime validation for GNO
 
 ## Overview

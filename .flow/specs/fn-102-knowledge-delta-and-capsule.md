@@ -1,3 +1,13 @@
+---
+id: fn-102-knowledge-delta-and-capsule
+title: Knowledge Delta and Capsule Reverification
+tracker:
+  id: "b0d7de50-43cf-4fba-ba5a-6b08e64e17d2"
+  identifier: "GNO-13"
+  url: "https://linear.app/gmickel/issue/GNO-13"
+after: [fn-101-trustworthy-synthesis-and-claim]
+---
+
 # fn-102 Knowledge Delta and Capsule Reverification
 
 ## Goal & Context

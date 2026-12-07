@@ -1,3 +1,8 @@
+---
+id: fn-207-child-processes-outlive-a-killed-parent
+title: Child processes outlive a killed parent
+---
+
 # Child processes outlive a killed parent
 
 ## Problem

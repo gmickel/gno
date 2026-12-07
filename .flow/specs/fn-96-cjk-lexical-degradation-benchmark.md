@@ -1,3 +1,13 @@
+---
+id: fn-96-cjk-lexical-degradation-benchmark
+title: CJK Lexical Degradation Benchmark
+tracker:
+  id: "5597e77f-d3a5-44d1-844d-2b173a90c973"
+  identifier: "GNO-10"
+  url: "https://linear.app/gmickel/issue/GNO-10"
+after: [fn-95-public-documentation-and-multilingual]
+---
+
 # fn-96 CJK Lexical Degradation Benchmark
 
 ## Goal & Context

@@ -1,3 +1,8 @@
+---
+id: fn-158-repair-gno-20-desktop-release-packaging
+title: Repair GNO 2.0 desktop release packaging
+---
+
 # Repair GNO 2.0 desktop release packaging
 
 ## Problem

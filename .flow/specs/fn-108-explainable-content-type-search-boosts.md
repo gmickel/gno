@@ -1,3 +1,13 @@
+---
+id: fn-108-explainable-content-type-search-boosts
+title: Explainable Content-Type Search Boosts
+tracker:
+  id: "03f1b056-af19-41fd-9aae-39323c8cf9cd"
+  identifier: "GNO-25"
+  url: "https://linear.app/gmickel/issue/GNO-25"
+after: [fn-107-project-local-retrieval-profiles]
+---
+
 # fn-108 Explainable Content-Type Search Boosts
 
 ## Goal & Context

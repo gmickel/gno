@@ -1,3 +1,8 @@
+---
+id: fn-127-serialise-concurrent-index-and-embed
+title: Serialise concurrent index and embed writes instead of failing on SQLITE_BUSY
+---
+
 # fn-127 Serialise concurrent index and embed writes instead of failing on SQLITE_BUSY
 
 ## Goal & Context

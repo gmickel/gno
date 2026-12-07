@@ -1,3 +1,8 @@
+---
+id: fn-168-typed-metadata-predicates-across
+title: Typed metadata predicates across retrieval surfaces
+---
+
 # Typed metadata predicates across retrieval surfaces
 
 ## Goal & Context

@@ -1,3 +1,8 @@
+---
+id: fn-166-configurable-index-chunking
+title: Configurable index chunking
+---
+
 # Configurable index chunking
 
 ## Conversation Evidence

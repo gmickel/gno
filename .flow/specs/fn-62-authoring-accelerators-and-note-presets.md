@@ -1,3 +1,9 @@
+---
+id: fn-62-authoring-accelerators-and-note-presets
+title: Authoring accelerators and note presets
+after: [fn-59-workspace-native-note-creation-and-open-or-create, fn-61-document-structure-navigation-and-section-addressability]
+---
+
 # Authoring accelerators and note presets
 
 ## Closure Note

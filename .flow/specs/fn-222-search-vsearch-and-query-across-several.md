@@ -1,3 +1,8 @@
+---
+id: fn-222-search-vsearch-and-query-across-several
+title: Search, vsearch and query across several collections
+---
+
 # Search, vsearch and query across several collections
 
 ## Conversation Evidence

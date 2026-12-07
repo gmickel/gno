@@ -1,3 +1,8 @@
+---
+id: fn-125-guard-spa-snapshot-and-shiki-id-table
+title: Guard SPA snapshot and shiki id table against drift
+---
+
 ## Why
 
 PR #200 made production `gno serve` (the new default) serve the committed snapshot `assets/spa-production.json.gz`, and the serve tests exercise that same snapshot rather than a live build. Two drift hazards remain open:

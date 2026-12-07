@@ -1,3 +1,9 @@
+---
+id: fn-42-desktop-beta-onboarding-and-health
+title: "Desktop Beta: Onboarding and Health Center"
+after: [fn-41-document-workspace-foundation-for]
+---
+
 # Desktop Beta: Onboarding and Health Center
 
 ## Overview

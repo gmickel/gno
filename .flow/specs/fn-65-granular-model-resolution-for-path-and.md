@@ -1,3 +1,8 @@
+---
+id: fn-65-granular-model-resolution-for-path-and
+title: Granular model resolution for path and file-type scopes
+---
+
 # fn-65-granular-model-resolution-for-path-and Granular model resolution for path and file-type scopes
 
 ## Overview
@@ -83,3 +88,33 @@ Likely outcome:
 - `src/llm/registry.ts`
 - `docs/CONFIGURATION.md`
 - `docs/adr/004-collection-model-resolution.md`
+
+## Remaining tasks
+
+Carried over from the Flow-Next Classic task files when this repository moved to Flow. The task text is unchanged apart from heading levels.
+
+### Task 1: Design path and file-type model override semantics
+
+_Classic status: todo (task file)._
+
+#### Description
+
+Design the next step after collection-level model overrides.
+
+Focus:
+
+- path-prefix model overrides
+- file-type model overrides
+- precedence and observability
+
+Deliverable:
+
+- update the epic spec with a concrete recommendation and examples
+- if useful, draft a follow-on ADR outline
+
+#### Acceptance
+
+- [ ] Path-prefix override proposal is concrete.
+- [ ] File-type override proposal is concrete.
+- [ ] Precedence is explicit and testable.
+- [ ] Effective-model observability/debug story is included.

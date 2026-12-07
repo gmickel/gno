@@ -1,3 +1,13 @@
+---
+id: fn-97-agentic-retrieval-outcome-benchmark
+title: Agentic Retrieval Outcome Benchmark
+tracker:
+  id: "2d324707-62f3-4ba2-bfe6-5fd6da9fc247"
+  identifier: "GNO-9"
+  url: "https://linear.app/gmickel/issue/GNO-9"
+after: [fn-96-cjk-lexical-degradation-benchmark]
+---
+
 # fn-97 Agentic Retrieval Outcome Benchmark
 
 ## Goal & Context

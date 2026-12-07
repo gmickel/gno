@@ -1,3 +1,9 @@
+---
+id: fn-230-lossless-retrieval-and-verification
+title: Lossless retrieval and verification pipeline performance
+after: [fn-229-lossless-sqlite-and-vector-store]
+---
+
 # Lossless retrieval and verification pipeline performance
 
 ## Conversation Evidence

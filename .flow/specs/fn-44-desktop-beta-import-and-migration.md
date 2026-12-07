@@ -1,3 +1,9 @@
+---
+id: fn-44-desktop-beta-import-and-migration
+title: "Desktop Beta: Import and Migration Assistant"
+after: [fn-41-document-workspace-foundation-for, fn-42-desktop-beta-onboarding-and-health, fn-43-desktop-beta-in-app-agent-connector]
+---
+
 # Desktop Beta: Import and Migration Assistant
 
 ## Overview

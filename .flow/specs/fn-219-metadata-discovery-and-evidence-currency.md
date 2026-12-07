@@ -1,3 +1,9 @@
+---
+id: fn-219-metadata-discovery-and-evidence-currency
+title: Metadata discovery and evidence currency
+after: [fn-218-hybrid-ranking-and-answer-quality]
+---
+
 # Metadata discovery and evidence currency
 
 ## Goal & Context

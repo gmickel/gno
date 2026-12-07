@@ -1,3 +1,8 @@
+---
+id: fn-227-decide-how-gno-handles-multi-user
+title: Decide how GNO handles multi-user gateway scope
+---
+
 # Decide how GNO handles multi-user gateway scope
 
 ## Conversation Evidence

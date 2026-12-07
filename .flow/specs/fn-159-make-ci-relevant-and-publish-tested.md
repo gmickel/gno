@@ -1,3 +1,8 @@
+---
+id: fn-159-make-ci-relevant-and-publish-tested
+title: Make CI relevant and publish tested release artifacts
+---
+
 # CI relevance and tested release artifacts
 
 ## Goal & Context

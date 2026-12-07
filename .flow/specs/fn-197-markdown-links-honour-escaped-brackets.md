@@ -1,3 +1,8 @@
+---
+id: fn-197-markdown-links-honour-escaped-brackets
+title: "Markdown links: honour escaped brackets and reject destinations with spaces"
+---
+
 # Markdown links: honour escaped brackets and reject destinations with spaces
 
 ## Goal & Context

@@ -1,3 +1,8 @@
+---
+id: fn-187-windows-ci-capture-request-id-flake-and
+title: Windows CI capture request-ID flake and job timeout
+---
+
 # Windows CI: capture request-ID flake and job timeout
 
 ## Goal & Context

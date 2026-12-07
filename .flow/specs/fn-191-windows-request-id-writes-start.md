@@ -1,3 +1,8 @@
+---
+id: fn-191-windows-request-id-writes-start
+title: Windows request-ID writes start PowerShell on every CLI call
+---
+
 # Windows request-ID writes start PowerShell on every CLI call
 
 ## Goal & Context

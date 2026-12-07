@@ -1,3 +1,8 @@
+---
+id: fn-198-large-pivot-table-workbook-makes-282
+title: Large pivot-table workbook makes 2.8.2 indexing run away in memory
+---
+
 # Large pivot-table workbook makes 2.8.2 indexing run away in memory
 
 ## Goal & Context

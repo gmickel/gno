@@ -1,3 +1,13 @@
+---
+id: fn-105-verified-folder-setup
+title: Verified Folder Setup
+tracker:
+  id: "5a502f54-55d9-461f-b852-3b2fd4b3627a"
+  identifier: "GNO-16"
+  url: "https://linear.app/gmickel/issue/GNO-16"
+after: [fn-104-project-aware-retrieval-affinity]
+---
+
 # fn-105 Verified Folder Setup
 
 ## Goal & Context

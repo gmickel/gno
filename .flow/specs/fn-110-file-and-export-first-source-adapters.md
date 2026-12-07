@@ -1,3 +1,13 @@
+---
+id: fn-110-file-and-export-first-source-adapters
+title: File and Export-First Source Adapters
+tracker:
+  id: "99db63b0-edc3-4587-81c3-6a4191606cf6"
+  identifier: "GNO-19"
+  url: "https://linear.app/gmickel/issue/GNO-19"
+after: [fn-109-cjk-lexical-normalization]
+---
+
 # fn-110 File and Export-First Source Adapters
 
 ## Goal & Context

@@ -1,3 +1,9 @@
+---
+id: fn-81-embedding-and-package-hardening
+title: Embedding and package hardening
+after: [fn-70-embedding-compatibility-and-query-batching, fn-67-evaluate-qwen3-embedding-06b-gguf-for, fn-73-gno-runtime-hardening, fn-74-upstream-freshness-and-code-retrieval]
+---
+
 # Embedding and package hardening
 
 ## Overview

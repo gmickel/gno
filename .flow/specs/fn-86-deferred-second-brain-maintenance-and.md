@@ -1,3 +1,13 @@
+---
+id: fn-86-deferred-second-brain-maintenance-and
+title: Read-only knowledge integrity audits
+tracker:
+  id: "1112803b-9563-475d-84fb-0be89d535929"
+  identifier: "FLOW-90"
+  url: "https://linear.app/gmickel/issue/FLOW-90"
+after: [fn-82-second-brain-capture-and-provenance, fn-83-second-brain-page-types-and-synthesis, fn-84-typed-graph-traversal-and-retrieval, fn-85-agent-recipes-and-ingestion-workflow]
+---
+
 # fn-86 Read-only knowledge integrity audits
 
 ## Goal & Context

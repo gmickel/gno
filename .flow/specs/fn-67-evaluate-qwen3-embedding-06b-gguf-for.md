@@ -1,3 +1,8 @@
+---
+id: fn-67-evaluate-qwen3-embedding-06b-gguf-for
+title: Evaluate Qwen3-Embedding-0.6B-GGUF for general multilingual collections
+---
+
 # fn-67-evaluate-qwen3-embedding-06b-gguf-for Evaluate Qwen3-Embedding-0.6B-GGUF for general multilingual collections
 
 ## Overview

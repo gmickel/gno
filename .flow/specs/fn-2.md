@@ -1,3 +1,8 @@
+---
+id: fn-2
+title: Obsidian-compatible wiki link resolution
+---
+
 # Obsidian-compatible wiki link resolution
 
 **Migrated from:** gno-65x

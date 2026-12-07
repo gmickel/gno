@@ -1,3 +1,9 @@
+---
+id: fn-47-desktop-beta-recovery-restore-and
+title: "Desktop Beta: Recovery, Restore, and Support Bundle"
+after: [fn-41-document-workspace-foundation-for, fn-46-desktop-beta-file-lifecycle-and-finder]
+---
+
 # Desktop Beta: Recovery, Restore, and Support Bundle
 
 ## Overview

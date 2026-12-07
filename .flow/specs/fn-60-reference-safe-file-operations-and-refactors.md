@@ -1,3 +1,9 @@
+---
+id: fn-60-reference-safe-file-operations-and-refactors
+title: Reference-safe file operations and note refactors
+after: [fn-41-document-workspace-foundation-for, fn-58-cross-collection-tree-browse-workspace, fn-59-workspace-native-note-creation-and-open-or-create]
+---
+
 # fn-60 Reference-safe file operations and note refactors
 
 ## Goal & Context

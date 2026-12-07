@@ -1,3 +1,8 @@
+---
+id: fn-223-gno-convert-one-file-to-indexed-markdown
+title: "gno convert: one file to indexed Markdown"
+---
+
 # gno convert: one file to indexed Markdown
 
 ## Conversation Evidence

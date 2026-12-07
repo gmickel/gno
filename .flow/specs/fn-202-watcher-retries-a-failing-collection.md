@@ -1,3 +1,8 @@
+---
+id: fn-202-watcher-retries-a-failing-collection
+title: Watcher retries a failing collection every 500 ms forever
+---
+
 # Watcher retries a persistently failing collection every 500 ms forever
 
 ## Problem

@@ -1,3 +1,8 @@
+---
+id: fn-121-search-snippet-quality-skip-frontmatter
+title: "Search snippet quality: skip frontmatter, prefer prose"
+---
+
 # Search snippet quality: skip frontmatter, prefer prose
 
 ## Problem

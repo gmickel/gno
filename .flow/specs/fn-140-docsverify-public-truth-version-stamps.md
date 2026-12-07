@@ -1,3 +1,8 @@
+---
+id: fn-140-docsverify-public-truth-version-stamps
+title: "docs:verify public-truth version stamps: README drift and release recipe"
+---
+
 ## Goal & Context
 
 `bun run docs:verify` (part of `prerelease`) fails on two public-truth version stamps: `README.md:118` reports 1.36.1 while the current release is 1.45.0, and `website/_config.yml` reports 1.35.0. The README stamp is real drift: the release recipe (`bun run version:minor`, changelog roll, tag) never touches it. The legacy `website/` directory is retired and must not be edited (user decision 2026-08-30), so the check should stop reading it.

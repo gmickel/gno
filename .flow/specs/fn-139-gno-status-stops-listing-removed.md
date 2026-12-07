@@ -1,3 +1,8 @@
+---
+id: fn-139-gno-status-stops-listing-removed
+title: gno status stops listing removed collections with only inactive rows
+---
+
 ## Goal & Context
 
 After a collection is removed from the config while its documents still exist as inactive rows, `gno status --json` keeps listing the collection name (with 0 documents). Observed during fn-135.3 after an un-isolated sandbox run registered and then removed `openclaw-memory` in the operator's global index.

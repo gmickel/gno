@@ -1,3 +1,9 @@
+---
+id: fn-63-workspace-native-commands-and-agent-callable-actions
+title: Workspace-native commands and agent-callable actions
+after: [fn-45-desktop-beta-workspace-navigation, fn-53-desktop-beta-app-level-tabs-and-multi, fn-58-cross-collection-tree-browse-workspace, fn-59-workspace-native-note-creation-and-open-or-create, fn-60-reference-safe-file-operations-and-refactors, fn-61-document-structure-navigation-and-section-addressability, fn-62-authoring-accelerators-and-note-presets]
+---
+
 # fn-63 Workspace-native commands and agent-callable actions
 
 ## Goal & Context

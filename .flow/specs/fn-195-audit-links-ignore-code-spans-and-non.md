@@ -1,3 +1,8 @@
+---
+id: fn-195-audit-links-ignore-code-spans-and-non
+title: "Audit links: ignore code spans and non-Markdown sources, classify Markdown links to unindexed files"
+---
+
 # Audit links: ignore code spans and non-Markdown sources, classify Markdown links to unindexed files
 
 ## Goal & Context

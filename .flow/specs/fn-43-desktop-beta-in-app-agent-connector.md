@@ -1,3 +1,9 @@
+---
+id: fn-43-desktop-beta-in-app-agent-connector
+title: "Desktop Beta: In-App Agent Connector Center"
+after: [fn-41-document-workspace-foundation-for, fn-42-desktop-beta-onboarding-and-health, fn-51-desktop-beta-shell-packaging-and-os]
+---
+
 # Desktop Beta: In-App Agent Connector Center
 
 ## Overview

@@ -1,3 +1,8 @@
+---
+id: fn-194-audit-links-obsidian-parity-for-escaped
+title: "Audit links: Obsidian parity for escaped table aliases, attachments and targets outside the index"
+---
+
 # Audit links: Obsidian parity for escaped table aliases, attachments and targets outside the index
 
 ## Goal & Context

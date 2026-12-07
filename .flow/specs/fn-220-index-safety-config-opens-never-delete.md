@@ -1,3 +1,8 @@
+---
+id: fn-220-index-safety-config-opens-never-delete
+title: Index safety, missing-root status, search speed, agent Capsule dates and eval fixes
+---
+
 ## Goal & Context
 
 Defects that surfaced during the GNO 2.11.0 release and rollout (2026-10-11/12), plus the follow-ups that release left open. Each one was reproduced on origin/main (2.11.0) in an isolated environment; repro scripts and logs are in `~/.cache/agent-work/fn220-research/` (local to Thor). One spec, one PR, released as 2.11.1.

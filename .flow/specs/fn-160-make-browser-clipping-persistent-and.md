@@ -1,3 +1,9 @@
+---
+id: fn-160-make-browser-clipping-persistent-and
+title: Make browser clipping persistent and remember collection choices
+after: [fn-106-browser-clipper-with-provenance]
+---
+
 # Browser clipper: persistent selection and collection chooser
 
 ## Problem
@@ -46,3 +52,78 @@ Focused extension, route/security/schema and real-browser integration checks; fr
 - https://developer.chrome.com/docs/extensions/develop/concepts/activeTab
 - docs/integrations/browser-clipper.md
 - STRATEGY.md
+
+## Remaining tasks
+
+Carried over from the Flow-Next Classic task files when this repository moved to Flow. The task text is unchanged apart from heading levels.
+
+### Task 1: Expose minimal paired collection discovery
+
+_Classic status: todo (task file)._
+
+satisfies: [R2, R5]
+---
+### fn-160-make-browser-clipping-persistent-and.1 Expose minimal paired collection discovery
+
+#### Description
+**Size:** M
+**Touches:** [src/serve/routes/clipper.ts, src/serve/routes/api.ts, spec/output-schemas/clipper-collections.schema.json, test/clipper/routes.test.ts, test/clipper/pairing-security.test.ts, test/spec/schemas/clipper.test.ts, docs/API.md]
+**Approach:** Reuse createClipperRouteGateway authentication/admission. Add a closed minimal collection-name response with no-store and exact-origin GET/OPTIONS handling. Do not expose generic collection metadata or invent picker-only eligibility. Specify the contract before implementation.
+
+#### Acceptance
+- [ ] Paired discovery and unauthorized/expired/revoked/cross-origin negative tests pass.
+- [ ] Minimal schema forbids filesystem/model/update-command fields; API docs match.
+
+### Task 2: Move capture into a persistent source-bound side panel
+
+_Classic status: todo (task file)._
+
+satisfies: [R3, R4, R5]
+---
+### fn-160-make-browser-clipping-persistent-and.2 Move capture into a persistent source-bound side panel
+
+#### Description
+**Size:** M
+**Touches:** [browser-extension/manifest.json, browser-extension/src/chrome-api.d.ts, browser-extension/src/service-worker.ts, browser-extension/src/types.ts, browser-extension/src/preview.tsx, browser-extension/src/preview.css, browser-extension/test/manifest.test.ts, browser-extension/test/source-session.test.ts]
+**Approach:** Replace popup entry with user-gesture side-panel opening; reuse existing preview app and recovery. Bind extraction to explicit source identity and reject stale responses. Support narrow/resizable panel layout. Read manifest, service-worker EXTRACT, preview invalidation and official Chrome sidePanel/activeTab docs before edits.
+
+#### Acceptance
+- [ ] Actual browser selection works with panel open and draft retained.
+- [ ] Tab/window/navigation/permission races reject stale or wrong-source captures.
+- [ ] Pending recovery and explicit write confirmation remain intact.
+
+### Task 3: Integrate remembered collection picker
+
+_Classic status: todo (task file); after tasks 1, 2._
+
+satisfies: [R1, R2, R5]
+---
+### fn-160-make-browser-clipping-persistent-and.3 Integrate remembered collection picker
+
+#### Description
+**Size:** M
+**Touches:** [browser-extension/src/storage.ts, browser-extension/src/controller.ts, browser-extension/src/gateway.ts, browser-extension/src/contracts.ts, browser-extension/src/types.ts, browser-extension/src/service-worker.ts, browser-extension/src/preview.tsx, browser-extension/test/storage.test.ts, browser-extension/test/controller.test.ts, browser-extension/test/preview-workflow.dom.test.tsx]
+**Approach:** Use a separate versioned local preference key scoped by gateway to avoid invalidating the strict existing grant/pending schema. Fetch the minimal paired catalog and render an accessible picker with actionable states. Remember explicit selection immediately; revalidate on restore. Pending recovery wins over reusable preferences.
+
+#### Acceptance
+- [ ] Reopen/restart, gateway change, corrupt storage, removed collection and offline-list cases pass.
+- [ ] No silent fallback destination; old grants/pending writes survive migration.
+- [ ] Destination changes invalidate outstanding previews and stale catalog responses.
+
+### Task 4: Qualify packaged panel workflow and publish usage guidance
+
+_Classic status: todo (task file); after task 3._
+
+satisfies: [R6]
+---
+### fn-160-make-browser-clipping-persistent-and.4 Qualify packaged panel workflow and publish usage guidance
+
+#### Description
+**Size:** M
+**Touches:** [test/clipper/e2e.test.ts, test/clipper/e2e-harness.ts, test/clipper/e2e-assertions.ts, browser-extension/test/package.test.ts, docs/integrations/browser-clipper.md, CHANGELOG.md, ../gno.sh/src/lib/gno-docs.tsx]
+**Approach:** Extend real Chromium scenarios and disposable fixtures; verify package contents and permissions. Reconcile repository and hosted instructions for setup, collection choice, persistence and supported browser floor. Preserve real user files. Run focused checks then required full gates; hosted changes need site gates and live QA.
+
+#### Acceptance
+- [ ] Captured browser evidence covers R1-R5 end to end with exact saved selection and one write.
+- [ ] Package reproducibility, required gates and docs checks pass.
+- [ ] Existing real clips untouched; extraction completeness and ingestion are not claimed.

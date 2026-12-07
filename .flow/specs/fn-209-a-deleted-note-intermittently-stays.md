@@ -1,3 +1,8 @@
+---
+id: fn-209-a-deleted-note-intermittently-stays
+title: A deleted note intermittently stays indexed
+---
+
 # A deleted note intermittently stays indexed
 
 ## Problem

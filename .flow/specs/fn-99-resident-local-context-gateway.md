@@ -1,3 +1,13 @@
+---
+id: fn-99-resident-local-context-gateway
+title: Resident Local Context Gateway
+tracker:
+  id: "da366a3a-a1c1-4f1c-a981-f0834d92e999"
+  identifier: "GNO-12"
+  url: "https://linear.app/gmickel/issue/GNO-12"
+after: [fn-98-context-capsule-mvp]
+---
+
 # fn-99 Resident Local Context Gateway
 
 ## Goal & Context

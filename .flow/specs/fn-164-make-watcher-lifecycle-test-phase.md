@@ -1,3 +1,8 @@
+---
+id: fn-164-make-watcher-lifecycle-test-phase
+title: Make watcher lifecycle test phase coordination deterministic
+---
+
 # Make watcher lifecycle tests wait for observable completion
 
 ## Problem and evidence

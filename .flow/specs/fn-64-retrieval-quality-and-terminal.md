@@ -1,3 +1,8 @@
+---
+id: fn-64-retrieval-quality-and-terminal
+title: Retrieval quality and terminal navigation upgrades
+---
+
 # fn-64-retrieval-quality-and-terminal Retrieval quality and terminal navigation upgrades
 
 ## Overview

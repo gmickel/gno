@@ -1,3 +1,9 @@
+---
+id: fn-50-desktop-beta-native-runtime-evaluation
+title: "Desktop Beta: Native Runtime Evaluation and Abstraction"
+after: [fn-41-document-workspace-foundation-for, fn-48-desktop-beta-background-service-and, fn-49-desktop-beta-runtime-and-model-bootstrap]
+---
+
 # Desktop Beta: Native Runtime Evaluation and Abstraction
 
 ## Overview

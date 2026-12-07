@@ -1,3 +1,8 @@
+---
+id: fn-41-document-workspace-foundation-for
+title: Document Workspace Foundation for Desktop + Agents
+---
+
 # Document Workspace Foundation for Desktop + Agents
 
 ## Overview

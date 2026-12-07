@@ -1,3 +1,8 @@
+---
+id: fn-204-stdio-gno-mcp-fails-to-start-while-a
+title: Stdio gno mcp fails to start while a resident is writing
+---
+
 # Stdio gno mcp fails to start while a resident is writing
 
 ## Problem

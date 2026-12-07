@@ -1,3 +1,8 @@
+---
+id: fn-206-detached-daemon-ignores-sigterm-during
+title: Detached daemon ignores SIGTERM during startup
+---
+
 # Detached daemon ignores SIGTERM during startup
 
 ## Problem

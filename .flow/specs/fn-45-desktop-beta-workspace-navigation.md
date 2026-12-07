@@ -1,3 +1,9 @@
+---
+id: fn-45-desktop-beta-workspace-navigation
+title: "Desktop Beta: Workspace Navigation, Recents, and Favorites"
+after: [fn-41-document-workspace-foundation-for, fn-42-desktop-beta-onboarding-and-health, fn-44-desktop-beta-import-and-migration]
+---
+
 # Desktop Beta: Workspace Navigation, Recents, and Favorites
 
 ## Overview

@@ -1,3 +1,9 @@
+---
+id: fn-185-session-archive-polish-after-first
+title: Session archive polish after first release
+after: [fn-171-native-agent-session-ingestion]
+---
+
 # Session archive polish after first release
 
 ## Goal & Context

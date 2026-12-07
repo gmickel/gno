@@ -1,3 +1,8 @@
+---
+id: fn-29-fix-embedbatch-to-use-native-batch-api
+title: Fix embedBatch to use native batch API
+---
+
 # Fix embedBatch to use actual batch API
 
 ## Problem

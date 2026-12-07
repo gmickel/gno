@@ -1,3 +1,9 @@
+---
+id: fn-59-workspace-native-note-creation-and-open-or-create
+title: Workspace-native note creation and open-or-create flows
+after: [fn-41-document-workspace-foundation-for, fn-45-desktop-beta-workspace-navigation, fn-53-desktop-beta-app-level-tabs-and-multi, fn-58-cross-collection-tree-browse-workspace]
+---
+
 # Workspace-native note creation and open-or-create flows
 
 ## Closure Note

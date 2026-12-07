@@ -1,3 +1,8 @@
+---
+id: fn-39-sdk-and-library-mode
+title: SDK and library mode
+---
+
 # SDK and library mode
 
 ## Goal

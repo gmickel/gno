@@ -1,3 +1,8 @@
+---
+id: fn-30-ask-query-mode-parity-in-webapi
+title: Ask query mode parity in Web/API
+---
+
 # fn-30-ask-query-mode-parity-in-webapi Ask query mode parity in Web/API
 
 ## Overview

@@ -1,3 +1,8 @@
+---
+id: fn-178-workspace-wide-wikilink-resolution
+title: Workspace-wide wikilink resolution across collections sharing a vault root
+---
+
 # Workspace-wide wikilink resolution across collections sharing a vault root
 
 ## Conversation Evidence

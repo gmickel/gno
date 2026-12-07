@@ -1,3 +1,8 @@
+---
+id: fn-124-webui-first-page-load
+title: WebUI first page load
+---
+
 # WebUI first page load
 
 ## Overview

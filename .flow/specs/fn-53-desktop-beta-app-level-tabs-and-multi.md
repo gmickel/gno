@@ -1,3 +1,9 @@
+---
+id: fn-53-desktop-beta-app-level-tabs-and-multi
+title: "Desktop Beta: App-Level Tabs and Multi-Editor Workspace"
+after: [fn-41-document-workspace-foundation-for, fn-45-desktop-beta-workspace-navigation, fn-51-desktop-beta-shell-packaging-and-os]
+---
+
 # Desktop Beta: App-Level Tabs and Multi-Editor Workspace
 
 ## Overview

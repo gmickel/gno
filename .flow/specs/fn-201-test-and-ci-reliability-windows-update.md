@@ -1,3 +1,8 @@
+---
+id: fn-201-test-and-ci-reliability-windows-update
+title: "Test and CI reliability: Windows update hang, a fragile scaling test, a stray lock file"
+---
+
 # Test and CI reliability: Windows update hang, a fragile scaling test, a stray lock file
 
 ## Goal & Context

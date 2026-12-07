@@ -1,3 +1,9 @@
+---
+id: fn-145-token-sized-reranker-contexts-with
+title: Token-sized reranker contexts with score parity
+after: [fn-143-paired-retrieval-quality-and-resource]
+---
+
 # Token-sized reranker contexts with score parity
 
 ## Conversation Evidence

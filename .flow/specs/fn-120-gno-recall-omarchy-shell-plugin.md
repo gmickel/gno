@@ -1,3 +1,9 @@
+---
+id: fn-120-gno-recall-omarchy-shell-plugin
+title: "GNO Recall — Omarchy shell plugin"
+after: [fn-119-gno-peek-command-desktop-integration]
+---
+
 # GNO Recall — Omarchy shell plugin
 
 ## Conversation Evidence

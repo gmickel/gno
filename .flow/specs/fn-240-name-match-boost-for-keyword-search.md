@@ -1,3 +1,8 @@
+---
+id: fn-240-name-match-boost-for-keyword-search
+title: Name-match boost for keyword search
+---
+
 # Name-match boost for keyword search (#372)
 
 ## Overview

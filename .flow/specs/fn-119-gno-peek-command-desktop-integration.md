@@ -1,3 +1,8 @@
+---
+id: fn-119-gno-peek-command-desktop-integration
+title: GNO peek command + desktop integration surface
+---
+
 # GNO peek command + desktop integration surface
 
 ## Conversation Evidence

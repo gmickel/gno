@@ -1,3 +1,8 @@
+---
+id: fn-3
+title: "EPIC: Packaging & Release"
+---
+
 # EPIC: Packaging & Release
 
 **Migrated from:** gno-2yb

@@ -1,3 +1,8 @@
+---
+id: fn-7
+title: Desktop App
+---
+
 # Desktop App
 
 **Migrated from:** gno-a6h

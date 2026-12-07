@@ -1,3 +1,8 @@
+---
+id: fn-212-status-stalls-briefly-after-a-crash
+title: Status stalls briefly after a crash restart
+---
+
 # Status stalls briefly while a resident recovers after a crash
 
 ## Problem

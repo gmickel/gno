@@ -1,3 +1,8 @@
+---
+id: fn-184-runtime-independent-vector-identity
+title: Runtime-independent vector identity
+---
+
 # Runtime-independent vector identity
 
 ## Goal & Context

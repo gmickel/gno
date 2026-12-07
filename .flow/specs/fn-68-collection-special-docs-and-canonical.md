@@ -1,3 +1,8 @@
+---
+id: fn-68-collection-special-docs-and-canonical
+title: Collection special docs and canonical paths
+---
+
 # fn-68-collection-special-docs-and-canonical Collection special docs and canonical paths
 
 ## Overview
@@ -110,3 +115,112 @@ generic settings dump or a second MOC browser.
 - `src/config/types.ts`
 - `src/serve/public/pages/Collections.tsx`
 - `src/serve/routes/api.ts`
+
+## Remaining tasks
+
+Carried over from the Flow-Next Classic task files when this repository moved to Flow. The task text is unchanged apart from heading levels.
+
+### Task 1: Design special-doc config and detection rules
+
+_Classic status: todo (task file)._
+
+#### Description
+
+Design the config and autodetection model for collection special docs.
+
+Requirements:
+
+- explicit per-collection config shape
+- optional autodetect suggestions for common names
+- explicit precedence rules:
+  - config wins
+  - autodetect suggests only
+- names must stay generic enough for different workflows
+
+Cover:
+
+- candidate role names:
+  - `home`
+  - `log`
+  - maybe `inbox`
+  - maybe `outputs`
+- how relative paths are resolved within collection roots
+- whether nested paths are allowed
+- how invalid/missing files are surfaced
+
+Do not:
+
+- hardcode `_index.md` and `log.md` as the only valid choices
+- require all roles
+- add write/mutation commands in this task
+
+#### Acceptance
+
+- [ ] Config shape is concrete.
+- [ ] Autodetect suggestions are concrete.
+- [ ] Precedence is explicit.
+- [ ] The proposal is generic, not overfit to one personal vault.
+
+### Task 2: Surface special docs in collection metadata and UI
+
+_Classic status: todo (task file); after task 1._
+
+#### Description
+
+Expose configured special docs in collection metadata and the Web UI.
+
+Requirements:
+
+- collection metadata includes special-doc info
+- collections page can surface quick-open affordances for configured docs
+- if autodetect exists, UI can suggest rather than silently assume
+- UI follows `Scholarly Dusk` conventions
+
+Likely surfaces:
+
+- collection card or detail affordances:
+  - `Open home`
+  - `Open log`
+- maybe subtle badges/labels for configured roles
+
+Do not:
+
+- create a giant dashboard of all special docs
+- make this a mandatory workflow
+- introduce heavy new navigation chrome
+
+#### Acceptance
+
+- [ ] Special docs are visible in collection metadata.
+- [ ] Collections UI exposes usable quick-open affordances.
+- [ ] UI handles missing/unconfigured docs gracefully.
+- [ ] Visual treatment matches existing collection page patterns.
+
+### Task 3: Add agent/API/CLI access patterns for special docs
+
+_Classic status: todo (task file); after tasks 1, 2._
+
+#### Description
+
+Add read-oriented access patterns for collection special docs outside the Web UI.
+
+Requirements:
+
+- API returns special-doc metadata
+- MCP / skill / CLI can discover the configured home/log docs for a collection
+- first pass should focus on discovery, not mutation
+
+Possible surfaces:
+
+- API collection metadata
+- MCP collection metadata or dedicated "collection info" style tool
+- CLI read-only command or extension to `collection list`
+- skill guidance so agents know to check these canonical docs first
+
+This is the agent/tooling complement to task `.2`.
+
+#### Acceptance
+
+- [ ] Non-UI surfaces can discover configured special docs for a collection.
+- [ ] The first pass is discovery-oriented, not an overbuilt command set.
+- [ ] Skill/docs explain how agents should use the metadata.

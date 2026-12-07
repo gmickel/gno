@@ -1,3 +1,8 @@
+---
+id: fn-221-index-jobs-no-longer-block-reads
+title: Index jobs no longer block reads
+---
+
 # Index jobs no longer block reads
 
 ## Conversation Evidence
