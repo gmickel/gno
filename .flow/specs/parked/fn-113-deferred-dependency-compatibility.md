@@ -43,6 +43,10 @@ Keep automated dependency maintenance green while two non-routine upgrades are h
 - Oxlint 1.76.0 declares `oxlint-tsgolint >=7.0.2001`; the old 0.11.5 pin panics on `typescript/consistent-return`.
 - Ajv 8.20.0 plus `ajv-formats` 3.0.1 currently resolves as two Ajv installations under Bun 1.3.14.
 
+## Closed on 2026-12-08
+
+Closed as written. The Ajv half shipped in #217, and the stale Ajv Dependabot ignore was removed on 2026-12-08. The lint toolchain (Ultracite, Oxlint, oxlint-tsgolint, Oxfmt) stays deliberately frozen through its four Dependabot ignores; migrating to Ultracite 8 would be a new decision. Security advisories go through Dependabot (PR #375) and `bun audit`, not this spec.
+
 ## Status on 2026-12-08
 
 Checked against `main` at v2.19.0 (d73aa741) during the move to Flow; read from code, docs and history, not re-run.

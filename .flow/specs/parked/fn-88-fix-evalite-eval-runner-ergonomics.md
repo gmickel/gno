@@ -44,6 +44,10 @@ The Evalite suites are useful for retrieval-quality work, but they are no longer
 - Evalite CLI discovery behavior may require a wrapper script rather than config-only changes.
 - Ask-mode failures may expose a real citation regression beyond runner ergonomics.
 
+## Closed on 2026-12-08
+
+Closed without further building. Evalite is opt-in and no release gate runs it, which removed the pain from the v1.9.0 release. Nested-worktree discovery has not recurred: no worktrees exist under `.claude/worktrees/`, and MergeFoundry worktrees live outside the repository. Add an Evalite exclude if it comes back. The ask-eval memory and citation problems were not reproduced. Linear issue GNO-5 needs closing by hand.
+
 ## Status on 2026-12-08
 
 Checked against `main` at v2.19.0 (d73aa741) during the move to Flow; read from code, docs and history, not re-run.
