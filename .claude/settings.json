@@ -14,8 +14,7 @@
   },
   "enabledPlugins": {
     "flow-next@flow-next": false,
-    "flow@flow-next": true,
-    "impeccable@impeccable": true
+    "flow@flow-next": true
   },
   "extraKnownMarketplaces": {
     "flow-next": {
