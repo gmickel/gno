@@ -27,6 +27,5 @@
     ".mergefoundry/**",
     "AGENTS.md",
     "CLAUDE.md",
-    "SPEC.md",
   ],
 }
