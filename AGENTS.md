@@ -9,7 +9,7 @@ When in doubt about model names, ASK the user rather than defaulting to outdated
 
 ---
 
-**Note**: This project uses **Flow-Next** for issue tracking. Use `.flow/bin/flowctl` commands instead of markdown TODOs.
+**Note**: This project tracks work as Flow specs in `.flow/specs/` (see "Flow" below), not as markdown TODOs.
 
 Default to using Bun instead of Node.js.
 
@@ -99,8 +99,8 @@ content-hashed in `evals/fixtures/memory/manifest.json`. Thresholds live in
 recall@5 >= 0.8, recall p95 <= 25ms, recall budget pinned as the literals
 8 facts / 512 tokens) and the run passes only at 100%. Green at
 those thresholds is the go signal for the harness adapters (fn-135). A
-sub-threshold result is a finding against the memory slice: file it as an
-fn-130 follow-up spec (`flowctl spec create`) with the failing suite and the
+sub-threshold result is a finding against the memory slice: file it as a
+follow-up spec to fn-130 in `.flow/specs/parked/` with the failing suite and the
 evalite row; never lower a threshold or edit a fixture to make it pass. The
 suite table, fixture format, and golden refresh (`bun run eval:memory:fixtures
 [--golden]`) are documented in `evals/README.md` ("Memory adapter gate").
@@ -451,7 +451,7 @@ When adding new commands or modifying outputs:
   - WEB-UI.md, API.md (for `gno serve` and REST API)
   - MCP.md (for `gno mcp`)
 - [ ] ~/work/gno.sh - Website docs/reference pages updated for new user-facing GNO behavior
-- [ ] Flow-Next - Are epic/task specs up to date?
+- [ ] Flow specs - Does the spec in `.flow/specs/` match what was built?
 
 **Legacy `website/` directory**: The in-repo Jekyll site is retired and kept
 in place for historical reference only. NEVER update it - not its pages, not
@@ -483,24 +483,20 @@ DEPLOY_HOST=root@178.104.180.89 ./scripts/deploy-prod.sh
 
 If you change behavior, update docs in the same commit. Never leave docs out of sync.
 
-## Live QA Gate (`pipeline.qa = on`)
+## Live Proof (run and prove)
 
-The Flow-Next QA stage is **enabled** in this repo. `/flow-next:qa <spec-id>` runs a live-app
-real-user pass derived from the spec (AC / R-IDs / boundaries → scenarios), files P0/P1/P2
-findings with evidence, and ends with a YES/NO ship verdict receipt.
+This is the run-and-prove page for Flow's live proof. Live proof runs on spec work whose acceptance
+criteria describe user-visible behaviour, on every defect reproduced live, and whenever a
+user-facing surface changed, including `~/work/gno.sh` (below). Derive the scenarios from the
+spec's acceptance criteria and boundaries, drive them in the running app, and put the evidence and
+any findings in the PR body under `## What changes`.
 
-Two entry points, same skill:
+**The hard rule**: a pass may NEVER be derived from reading source. It rests on captured evidence
+from the running app - screenshots, console dumps, observed state. No reachable app means the proof
+is inconclusive, never passed. Live proof **augments, never replaces** CI, `bun test`, staging, and
+manual QA.
 
-- **User-invoked** - `/flow-next:qa fn-N` any time.
-- **Pilot stage** - inserted automatically at the all-tasks-done juncture, just before make-pr
-  (`plan → plan-review → work → qa → make-pr`). `NEEDS_WORK` never hard-blocks the loop; findings
-  ride the draft PR.
-
-**The hard rule**: PASS/SHIP may NEVER be derived from reading source. The verdict rests on captured
-evidence from the running app - screenshots, console dumps, observed state. No reachable app = `BLOCKED`,
-not PASS. QA **augments, never replaces** CI, `bun test`, staging, and manual QA.
-
-### QA surfaces to drive
+### Surfaces to drive
 
 | Surface | Target | Notes |
 | --- | --- | --- |
@@ -524,16 +520,14 @@ work is user-facing product surface; a green build is not a QA pass.
 - Site-repo gates (`bun run check`, `bun run typecheck`, `bun run build`) run in addition to, not
   instead of, the driven pass.
 
-Turn the stage off with `flowctl config set pipeline.qa off`.
-
 ## Session Completion
 
 **When ending a work session:**
 
-1. **File issues** - Create Flow-Next epics/tasks for remaining/discovered work
+1. **Record follow-ups** - Write remaining or discovered work as specs in `.flow/specs/parked/`
 2. **Quality gates** - Run the checks required for the changed scope. Application/runtime changes use `bun run lint:check && bun test`; docs-only changes use documentation/format checks, and CI-only changes use lint plus focused workflow/classifier tests. Required code-host checks still apply.
-3. **Live QA** (if user-facing surface changed, incl. `~/work/gno.sh`) - `/flow-next:qa <spec-id>`; see "Live QA Gate"
-4. **Update Flow-Next** - Mark tasks done via `flowctl done`
+3. **Live proof** (if user-facing surface changed, incl. `~/work/gno.sh`) - see "Live Proof"
+4. **File finished specs** - Move a spec the work completes from `.flow/specs/open/` or `.flow/specs/parked/` to `.flow/specs/` before opening its PR
 5. **Commit & push** - `git push`. Omit product version/tag/publication steps for documentation-only and CI-only merges; complete any requested website deployment or other delivery.
 6. **Verify** - `git status` shows up to date with origin
 
@@ -669,9 +663,9 @@ Oxlint will catch most issues automatically. Focus your attention on:
 
 Most formatting and common issues are automatically fixed. Run `bun run lint` before committing to ensure compliance.
 
-## Flow-Next execution
+## Flow execution
 
-- Implement directly in the active harness through `/flow-next:work`. Do not hand implementation to another model or CLI.
-- Use one no-plan spec unless Gordon explicitly requests task planning. Keep useful implementation findings and verification requirements in the spec.
-- Skip all review stages, reviewer requests, and review waiting windows. The implementing harness runs the required tests and live QA, fixes failures, and continues the authorized PR, merge, and release workflow. Required code-host checks still apply.
+- Build in the active session. Do not hand implementation to another model or CLI.
+- Use one spec per change unless Gordon explicitly asks to split the work. Keep useful implementation findings and verification requirements in the spec.
+- Skip all review: no reviewers, no review requests, no review waiting windows. The building session runs the required tests and live proof, fixes failures, and continues the authorized PR, merge, and release workflow. Required code-host checks still apply.
 - These repository rules take precedence over packaged or generated orchestration defaults.
