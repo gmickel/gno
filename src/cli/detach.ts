@@ -4,8 +4,8 @@
  * Wires `--detach`/`--pid-file`/`--log-file`/`--status`/`--stop` behind a
  * single entry-point so both commands stay in lockstep. The Bun spawn
  * invariants documented here (numeric-fd stdio + `.unref()`) are load-bearing:
- * see `.flow/tasks/fn-72-backgrounding-flags-for-serve-and-daemon.9.md` for
- * the spike that validated them in this repo.
+ * see spec fn-72-backgrounding-flags-for-serve-and-daemon for the spike that
+ * validated them in this repo.
  *
  * @module src/cli/detach
  */
@@ -599,8 +599,8 @@ export async function spawnDetached(
         env: { ...process.env, ...options.env },
       });
       // `.unref()` is mandatory — `detached: true` alone keeps the parent's
-      // event loop tied to the child handle. See spike findings in
-      // `.flow/tasks/fn-72-backgrounding-flags-for-serve-and-daemon.9.md`.
+      // event loop tied to the child handle. See the spike findings in spec
+      // fn-72-backgrounding-flags-for-serve-and-daemon.
       child.unref();
     } finally {
       // The child has its own dup of the fd; closing the parent's copy is
