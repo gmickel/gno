@@ -6,7 +6,8 @@ export interface Selection {
   latest: boolean;
 }
 
-const docsOnly = /^(?:[^/]+\.md|docs\/.*\.md|\.flow\/.*|\.github\/[^/]+\.md)$/;
+const docsOnly =
+  /^(?:[^/]+\.md|docs\/.*\.md|\.flow\/.*|\.mergefoundry\/memory\/.*|\.github\/[^/]+\.md)$/;
 // These subsystems do not participate in browser clipper capture. New paths
 // remain selected until their independence is understood and tested.
 const clipperIndependent =

@@ -37,7 +37,13 @@ describe("CI relevance", () => {
     for (const event of ["pull_request", "push"]) {
       expect(
         selectJobs(
-          ["README.md", "AGENTS.md", "docs/CLI.md", ".flow/tasks/task.md"],
+          [
+            "README.md",
+            "AGENTS.md",
+            "docs/CLI.md",
+            ".flow/specs/parked/spec.md",
+            ".mergefoundry/memory/bug/ui/note.md",
+          ],
           event
         )
       ).toEqual({ core: false, clipper: false, windows: false, latest: false });
@@ -51,6 +57,7 @@ describe("CI relevance", () => {
       "assets/skill/SKILL.md",
       "browser-extension/README.md",
       "test/fixtures/sample.md",
+      ".mergefoundry/config.json",
     ]) {
       expect(selectJobs([path], "pull_request").core).toBe(true);
     }
