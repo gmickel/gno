@@ -1,3 +1,8 @@
+---
+id: fn-214-follow-ups-from-fn-213-dashboard
+title: "Follow-ups from fn-213: dashboard overflow, inert MCP entry keys, stale flow config"
+---
+
 # Follow-ups from fn-213: dashboard overflow, inert MCP entry keys, stale flow config
 
 ## Goal & Context

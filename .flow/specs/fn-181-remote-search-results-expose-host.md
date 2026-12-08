@@ -1,3 +1,8 @@
+---
+id: fn-181-remote-search-results-expose-host
+title: Remote search results expose host absolute paths
+---
+
 # Remote search results expose host absolute paths
 
 ## Goal & Context

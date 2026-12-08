@@ -1,3 +1,8 @@
+---
+id: fn-80-cpu-embedding-autoresearch-and
+title: CPU embedding autoresearch and optimization
+---
+
 # CPU Embedding Autoresearch and Optimization
 
 ## Goal & Context

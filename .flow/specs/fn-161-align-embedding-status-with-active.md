@@ -1,3 +1,8 @@
+---
+id: fn-161-align-embedding-status-with-active
+title: Align embedding status with active vector storage
+---
+
 # Fix embedding status after vector variant activation
 
 ## Goal and context

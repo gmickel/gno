@@ -1,3 +1,8 @@
+---
+id: fn-136-pdf-viewing-over-a-remote-link
+title: PDF viewing over a remote link
+---
+
 # PDF viewing over a remote link
 
 > Closed on 2026-09-06 at Gordon's request. PR #206 was merged on 2026-09-02; Gordon confirmed the remaining remote verification and hosted documentation work was completed. Historical blocked observations below describe the original implementation session, not the final acceptance state. No new remote measurements were performed during this reconciliation.

@@ -1,3 +1,9 @@
+---
+id: fn-130-memory-slice-rememberrecall-contracts
+title: "Memory slice: remember/recall contracts on all four surfaces"
+after: [fn-129-gno-agents-install-global-instruction]
+---
+
 ## Goal & Context
 
 Ship the memory slice: `remember`/`recall` as universal core contracts on all four surfaces (CLI, MCP, REST, SDK), so any agent or operator can store facts and get budgeted, cited, current-state recall from a local markdown memory collection. This is the "contend for agent memory" decision from the strategy note (vault: GNO Competitive Gap Analysis 2026-09, "Memory architecture direction (decided)"), architecture converged by two independent design memos.

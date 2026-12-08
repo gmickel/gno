@@ -1,3 +1,8 @@
+---
+id: fn-40-structured-query-document-syntax
+title: Structured query document syntax
+---
+
 # Structured query document syntax
 
 ## Goal

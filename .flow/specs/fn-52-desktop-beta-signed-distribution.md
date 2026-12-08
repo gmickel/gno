@@ -1,3 +1,9 @@
+---
+id: fn-52-desktop-beta-signed-distribution
+title: "Desktop Beta: Signed Distribution, Updates, and Team Rollout"
+after: [fn-41-document-workspace-foundation-for, fn-51-desktop-beta-shell-packaging-and-os, fn-43-desktop-beta-in-app-agent-connector, fn-47-desktop-beta-recovery-restore-and]
+---
+
 # Desktop Beta: Signed Distribution, Updates, and Team Rollout
 
 ## Overview

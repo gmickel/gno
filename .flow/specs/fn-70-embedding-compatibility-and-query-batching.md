@@ -1,3 +1,8 @@
+---
+id: fn-70-embedding-compatibility-and-query-batching
+title: Embedding compatibility profiles, batch fallback, and query batching
+---
+
 # fn-70-embedding-compatibility-and-query-batching Embedding compatibility profiles, batch fallback, and query batching
 
 ## Overview

@@ -1,3 +1,13 @@
+---
+id: fn-98-context-capsule-mvp
+title: Context Capsule MVP
+tracker:
+  id: "0bc15b73-a649-4fb5-be2b-c778c1d0b53a"
+  identifier: "GNO-23"
+  url: "https://linear.app/gmickel/issue/GNO-23"
+after: [fn-97-agentic-retrieval-outcome-benchmark]
+---
+
 # fn-98 Context Capsule MVP
 
 ## Goal & Context

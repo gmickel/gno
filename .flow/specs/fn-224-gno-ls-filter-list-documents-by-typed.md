@@ -1,3 +1,8 @@
+---
+id: fn-224-gno-ls-filter-list-documents-by-typed
+title: "gno ls --filter: list documents by typed metadata"
+---
+
 # gno ls --filter: list documents by typed metadata
 
 ## Conversation Evidence

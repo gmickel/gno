@@ -1,3 +1,9 @@
+---
+id: fn-133-site-and-docs-memory-positioning-agents
+title: "Site and docs: memory positioning, agents-install reference, comparison refresh under copy rules"
+after: [fn-129-gno-agents-install-global-instruction, fn-130-memory-slice-rememberrecall-contracts, fn-131-slim-mcp-core-tool-profile-and-mcp-2026, fn-132-wired-loop-capture-parity-changes, fn-135-memory-adapters-openclaw-backend-hermes]
+---
+
 ## Goal & Context
 
 Document and market what fn-129 through fn-132 ship, on the hosted site (~/work/gno.sh) and in the repo's user-facing docs where not already covered by those specs — under the site's copy rules (positive frames, mechanism-first headlines, no promotional vocabulary, no negative parallelism except precise distinctions and honest limits, honest bounds always). Distribution is a first-class gap (strategy note gap 1); this spec is sequenced last because it must describe shipped behavior, never promise ahead of it.

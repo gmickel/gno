@@ -1,3 +1,9 @@
+---
+id: fn-146-cancellation-and-bounded-background
+title: Cancellation and bounded background inference
+after: [fn-143-paired-retrieval-quality-and-resource, fn-144-native-recovery-and-idle-inference]
+---
+
 # Cancellation and bounded background inference
 
 ## Conversation Evidence

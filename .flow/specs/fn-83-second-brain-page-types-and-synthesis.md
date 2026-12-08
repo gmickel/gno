@@ -1,3 +1,13 @@
+---
+id: fn-83-second-brain-page-types-and-synthesis
+title: Second-brain page types and synthesis templates
+tracker:
+  id: "10697bd9-f94f-47bc-86ca-c3e9076d2faa"
+  identifier: "GNO-1"
+  url: "https://linear.app/gmickel/issue/GNO-1"
+after: [fn-82-second-brain-capture-and-provenance]
+---
+
 # Second-brain page types and synthesis templates
 
 ## Overview

@@ -1,3 +1,8 @@
+---
+id: fn-205-gno-serve-misses-changes-made-while-it
+title: gno serve misses changes made while it was not running
+---
+
 # gno serve misses changes made while it was not running
 
 ## Problem

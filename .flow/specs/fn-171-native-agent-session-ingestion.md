@@ -1,3 +1,8 @@
+---
+id: fn-171-native-agent-session-ingestion
+title: Native agent-session ingestion
+---
+
 # Native agent-session ingestion
 
 ## Goal & Context

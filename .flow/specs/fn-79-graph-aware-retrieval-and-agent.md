@@ -1,3 +1,8 @@
+---
+id: fn-79-graph-aware-retrieval-and-agent
+title: Graph-Aware Retrieval and Agent Navigation
+---
+
 # Graph-Aware Retrieval and Agent Navigation
 
 ## Conversation Evidence

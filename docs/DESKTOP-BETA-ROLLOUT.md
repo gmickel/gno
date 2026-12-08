@@ -12,12 +12,9 @@ What exists in-repo today:
 
 What is still external / missing:
 
-- Apple signing identity
-- notarization credentials
-- installer packaging decision and artifact pipeline
 - update feed host + release-channel metadata host
 
-This means desktop distribution is **not** yet a push-button release. This doc is the handoff/checklist for getting there without tribal knowledge.
+This doc is the handoff/checklist for desktop beta releases, so they need no tribal knowledge.
 
 See also:
 

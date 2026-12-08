@@ -1,3 +1,9 @@
+---
+id: fn-72-backgrounding-flags-for-serve-and-daemon
+title: Backgrounding flags for serve and daemon
+after: [fn-55-headless-daemon-and-watch-mode-for]
+---
+
 # Backgrounding flags for `gno serve` and `gno daemon`
 
 ## Overview

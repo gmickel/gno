@@ -1,3 +1,8 @@
+---
+id: fn-122-excise-legacy-website-jekyll-site-keep
+title: Excise legacy website/ Jekyll site, keep OG pipeline
+---
+
 # Excise legacy website/ Jekyll site
 
 ## Problem

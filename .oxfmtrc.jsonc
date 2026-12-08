@@ -24,8 +24,8 @@
     "vendor/converters/**",
     "invalid-yaml-syntax.yml",
     ".flow/**",
+    ".mergefoundry/**",
     "AGENTS.md",
     "CLAUDE.md",
-    "SPEC.md",
   ],
 }

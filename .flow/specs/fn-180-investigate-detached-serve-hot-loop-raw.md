@@ -1,3 +1,8 @@
+---
+id: fn-180-investigate-detached-serve-hot-loop-raw
+title: Investigate detached serve hot loop, raw SQLite lock hold, and ignored SIGTERM
+---
+
 # Investigate detached serve hot loop, raw SQLite lock hold, and ignored SIGTERM
 
 ## Conversation Evidence

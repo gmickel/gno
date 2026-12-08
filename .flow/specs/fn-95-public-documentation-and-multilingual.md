@@ -1,3 +1,13 @@
+---
+id: fn-95-public-documentation-and-multilingual
+title: Public Documentation and Multilingual Claim Truth
+tracker:
+  id: "56433d50-f1de-40f2-8b76-39d33b26c4c9"
+  identifier: "GNO-8"
+  url: "https://linear.app/gmickel/issue/GNO-8"
+after: [fn-94-retrieval-proven-setup-and-connector]
+---
+
 # fn-95 Public Documentation and Multilingual Claim Truth
 
 ## Goal & Context

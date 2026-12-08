@@ -9,8 +9,10 @@
  * gets its own `mkdtemp` data dir via `GNO_DATA_DIR` so the real user
  * data dir is never touched and parallel test files don't collide.
  *
- * Test cases follow the numbering in
- * `.flow/tasks/fn-72-backgrounding-flags-for-serve-and-daemon.5.md`. A few
+ * Test cases follow the numbering in task 5 of spec
+ * fn-72-backgrounding-flags-for-serve-and-daemon (the task file
+ * `.flow/tasks/fn-72-backgrounding-flags-for-serve-and-daemon.5.md` is in git
+ * history before the move to Flow, e.g. at d73aa741). A few
  * pure-CLI cases (6, 7, 9, 10) are runnable on Windows; the rest skip.
  *
  * IMPORTANT: every test must terminate any child it spawned (best-effort

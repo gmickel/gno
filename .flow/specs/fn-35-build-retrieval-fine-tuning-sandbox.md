@@ -1,3 +1,8 @@
+---
+id: fn-35-build-retrieval-fine-tuning-sandbox
+title: Build retrieval fine-tuning sandbox
+---
+
 # Build Retrieval Fine-Tuning Sandbox
 
 ## Goal

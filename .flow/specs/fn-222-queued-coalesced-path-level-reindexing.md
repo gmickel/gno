@@ -1,3 +1,9 @@
+---
+id: fn-222-queued-coalesced-path-level-reindexing
+title: Queued, coalesced, path-level reindexing
+after: [fn-221-index-jobs-no-longer-block-reads]
+---
+
 # Queued, coalesced, path-level reindexing
 
 ## Conversation Evidence

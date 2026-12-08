@@ -1,3 +1,8 @@
+---
+id: fn-238-relocate-indexed-documents-across
+title: Relocate indexed documents across collections
+---
+
 # Relocate indexed documents across collections
 
 ## Conversation Evidence

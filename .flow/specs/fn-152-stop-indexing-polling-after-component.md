@@ -1,3 +1,8 @@
+---
+id: fn-152-stop-indexing-polling-after-component
+title: Stop indexing polling after component unmount
+---
+
 # Stop indexing polling after component unmount
 
 ## Conversation Evidence

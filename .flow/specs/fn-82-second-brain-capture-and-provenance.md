@@ -1,3 +1,8 @@
+---
+id: fn-82-second-brain-capture-and-provenance
+title: Second-brain capture and provenance foundation
+---
+
 # Second-brain capture and provenance foundation
 
 ## Overview

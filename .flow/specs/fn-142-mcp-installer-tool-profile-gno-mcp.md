@@ -1,3 +1,8 @@
+---
+id: fn-142-mcp-installer-tool-profile-gno-mcp
+title: "MCP installer tool profile: gno mcp install --tool-profile core|full"
+---
+
 ## Goal & Context
 
 `gno mcp --tool-profile core|full`, `gno serve --mcp-tool-profile`, `gno daemon --mcp-tool-profile`, and `gateway.toolProfile` select the advertised MCP tool set at runtime (fn-131). The installer does not: `gno mcp install` writes stdio registrations that always start `gno mcp` on the default `full` profile, so a user who wants the 7-tool core surface in Claude Code, Cursor, Codex, or any other target has to hand-edit the generated config. The installer is the one place the profile choice should be made once per harness.

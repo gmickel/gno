@@ -1,3 +1,8 @@
+---
+id: fn-217-correctness-fixes-missing-collection
+title: "Correctness fixes: missing collection roots and unknown MCP arguments"
+---
+
 # Correctness fixes: missing collection roots and unknown MCP arguments
 
 ## Goal & Context

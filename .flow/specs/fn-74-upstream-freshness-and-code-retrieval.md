@@ -1,3 +1,8 @@
+---
+id: fn-74-upstream-freshness-and-code-retrieval
+title: Upstream freshness and code retrieval quality
+---
+
 # Upstream freshness and code retrieval quality
 
 ## Problem

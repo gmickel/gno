@@ -1,3 +1,9 @@
+---
+id: fn-49-desktop-beta-runtime-and-model-bootstrap
+title: "Desktop Beta: Runtime and Model Bootstrap"
+after: [fn-41-document-workspace-foundation-for, fn-48-desktop-beta-background-service-and]
+---
+
 # Desktop Beta: Runtime and Model Bootstrap
 
 ## Overview

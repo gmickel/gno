@@ -1,3 +1,8 @@
+---
+id: fn-200-connector-activation-health-ignores-the
+title: Connector activation health ignores the display cap
+---
+
 # Connector activation health ignores the display cap
 
 ## Goal & Context

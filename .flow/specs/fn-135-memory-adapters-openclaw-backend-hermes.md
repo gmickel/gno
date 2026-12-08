@@ -1,3 +1,9 @@
+---
+id: fn-135-memory-adapters-openclaw-backend-hermes
+title: "Memory adapters: OpenClaw backend, Hermes provider, block memory rungs"
+after: [fn-134-memory-eval-suite-as-the-adapter-gate]
+---
+
 ## Goal & Context
 
 Put GNO's memory into the slots harnesses actually call, now that the contracts exist (fn-130) and pass the eval gate (fn-134). Three deliverables, in priority order: a Hermes memory provider (the operator's actively used hook harness, on ivan — real dogfood), the fn-129 block version bump adding the memory rungs, and the OpenClaw search-backend (market-driven: OpenClaw is the qmd slot and its user base is the audience; the operator's own OpenClaw is dormant, so it earns no fleet dogfood). Strategy note gap 1 / build 3b.

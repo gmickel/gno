@@ -1,3 +1,8 @@
+---
+id: fn-151-atomic-readergate-capacity-and-abort
+title: Atomic ReaderGate capacity and abort handoff
+---
+
 # Atomic ReaderGate capacity and abort handoff
 
 ## Conversation Evidence

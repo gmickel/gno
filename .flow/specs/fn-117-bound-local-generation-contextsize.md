@@ -1,3 +1,8 @@
+---
+id: fn-117-bound-local-generation-contextsize
+title: "Bound local generation contextSize (issue #189)"
+---
+
 # fn-117 Bound local generation contextSize (issue #189)
 
 ## Goal & Context

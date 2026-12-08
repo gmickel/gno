@@ -1,3 +1,8 @@
+---
+id: fn-175-diagnose-native-retrieval-acceptance
+title: Diagnose native retrieval acceptance instability
+---
+
 # Diagnose native retrieval acceptance instability
 
 ## Goal

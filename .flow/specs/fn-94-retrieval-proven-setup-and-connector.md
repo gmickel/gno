@@ -1,3 +1,13 @@
+---
+id: fn-94-retrieval-proven-setup-and-connector
+title: Retrieval-Proven Setup and Connector Activation
+tracker:
+  id: "d88f8874-c579-45e5-8899-ab2b1ba78e9c"
+  identifier: "GNO-7"
+  url: "https://linear.app/gmickel/issue/GNO-7"
+after: [fn-93-retrieval-context-propagation]
+---
+
 # fn-94 Retrieval-Proven Setup and Connector Activation
 
 ## Goal & Context

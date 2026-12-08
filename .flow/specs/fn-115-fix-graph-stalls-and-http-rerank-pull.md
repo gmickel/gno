@@ -1,3 +1,8 @@
+---
+id: fn-115-fix-graph-stalls-and-http-rerank-pull
+title: Fix graph stalls and HTTP rerank pull errors
+---
+
 # Plan
 
 ## Problem

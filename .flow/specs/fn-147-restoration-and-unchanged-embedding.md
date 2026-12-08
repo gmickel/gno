@@ -1,3 +1,9 @@
+---
+id: fn-147-restoration-and-unchanged-embedding
+title: Restoration and unchanged embedding preservation
+after: [fn-143-paired-retrieval-quality-and-resource]
+---
+
 # Restoration and unchanged embedding preservation
 
 ## Conversation Evidence

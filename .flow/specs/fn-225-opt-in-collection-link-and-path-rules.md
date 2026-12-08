@@ -1,3 +1,8 @@
+---
+id: fn-225-opt-in-collection-link-and-path-rules
+title: Opt-in collection link and path rules for gno audit
+---
+
 # Opt-in collection link and path rules for gno audit
 
 ## Conversation Evidence

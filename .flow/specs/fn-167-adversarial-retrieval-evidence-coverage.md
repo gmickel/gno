@@ -1,3 +1,8 @@
+---
+id: fn-167-adversarial-retrieval-evidence-coverage
+title: Adversarial retrieval evidence coverage gate
+---
+
 # Adversarial retrieval evidence coverage gate
 
 ## Goal & Context

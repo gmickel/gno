@@ -1,3 +1,8 @@
+---
+id: fn-91-bun-serve-shutdown-crash-triage
+title: Bun serve shutdown crash triage
+---
+
 # fn-91 Bun serve shutdown crash triage
 
 ## Goal & Context

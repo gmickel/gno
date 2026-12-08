@@ -1,3 +1,8 @@
+---
+id: fn-116-macos-release-bundled-bun-signed
+title: "macOS release: bundled bun signed without the JIT entitlement, shipped DMG cannot launch"
+---
+
 ## Conversation Evidence
 
 > user (turn 1): "can you debug why gno.sh application .dmg didn't stat?"

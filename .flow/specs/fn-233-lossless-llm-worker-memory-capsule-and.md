@@ -1,3 +1,8 @@
+---
+id: fn-233-lossless-llm-worker-memory-capsule-and
+title: Lossless LLM worker, memory, capsule, and session speed
+---
+
 # Lossless LLM worker, memory, capsule, and session speed
 
 ## Conversation Evidence

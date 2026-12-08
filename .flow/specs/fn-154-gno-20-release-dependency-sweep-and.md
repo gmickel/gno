@@ -1,3 +1,8 @@
+---
+id: fn-154-gno-20-release-dependency-sweep-and
+title: GNO 2.0 release dependency sweep and gates
+---
+
 # GNO 2.0 release dependency sweep
 
 User-authorized follow-on to fn-143 through fn-152, on the same branch and PR 217. PR 183 and superseded fn-138/fn-141 remain untouched. No plan or implementation review. All agents gpt-6-astra medium.

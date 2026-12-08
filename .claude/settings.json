@@ -13,6 +13,15 @@
     ]
   },
   "enabledPlugins": {
-    "impeccable@impeccable": true
+    "flow-next@flow-next": false,
+    "flow@flow-next": true
+  },
+  "extraKnownMarketplaces": {
+    "flow-next": {
+      "source": {
+        "source": "github",
+        "repo": "gmickel/flow-next"
+      }
+    }
   }
 }

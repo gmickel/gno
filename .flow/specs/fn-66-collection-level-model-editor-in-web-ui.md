@@ -1,3 +1,8 @@
+---
+id: fn-66-collection-level-model-editor-in-web-ui
+title: Collection-level model editor in web UI
+---
+
 # fn-66-collection-level-model-editor-in-web-ui Collection-level model editor in web UI
 
 ## Overview

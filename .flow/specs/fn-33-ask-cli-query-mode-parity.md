@@ -1,3 +1,8 @@
+---
+id: fn-33-ask-cli-query-mode-parity
+title: Ask CLI query mode parity
+---
+
 # Ask CLI query mode parity
 
 ## Goal

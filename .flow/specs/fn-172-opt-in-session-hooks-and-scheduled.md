@@ -1,3 +1,9 @@
+---
+id: fn-172-opt-in-session-hooks-and-scheduled
+title: Opt-in session hooks and scheduled ingestion
+after: [fn-171-native-agent-session-ingestion]
+---
+
 # Opt-in session hooks and scheduled ingestion
 
 ## Goal & Context

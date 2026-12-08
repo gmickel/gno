@@ -1,3 +1,9 @@
+---
+id: fn-235-bit-coarse-vec0-mirror-with-exact
+title: Bit coarse vec0 mirror with exact rescore and cost-based routing
+after: [fn-234-lossless-vector-search-hot-fixes-and-db]
+---
+
 # Bit coarse vec0 mirror with exact rescore and cost-based routing
 
 ## Conversation Evidence

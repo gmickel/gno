@@ -1,3 +1,8 @@
+---
+id: fn-73-gno-runtime-hardening
+title: GNO Runtime Hardening
+---
+
 # GNO Runtime Hardening Plan
 
 Private implementation plan. This file lives under `newprds/`, which is

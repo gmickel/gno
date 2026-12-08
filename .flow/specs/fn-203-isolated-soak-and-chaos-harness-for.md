@@ -1,3 +1,8 @@
+---
+id: fn-203-isolated-soak-and-chaos-harness-for
+title: Isolated soak and chaos harness for resident GNO
+---
+
 # Isolated soak and chaos harness for resident GNO
 
 ## Problem

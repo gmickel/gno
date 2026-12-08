@@ -1,3 +1,13 @@
+---
+id: fn-109-cjk-lexical-normalization
+title: CJK Lexical Normalization
+tracker:
+  id: "b4a76240-298f-41f0-94ae-0aaf0baf2148"
+  identifier: "GNO-20"
+  url: "https://linear.app/gmickel/issue/GNO-20"
+after: [fn-108-explainable-content-type-search-boosts]
+---
+
 # fn-109 CJK Lexical Normalization
 
 ## Goal & Context

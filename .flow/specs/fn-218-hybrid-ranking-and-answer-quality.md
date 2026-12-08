@@ -1,3 +1,9 @@
+---
+id: fn-218-hybrid-ranking-and-answer-quality
+title: Hybrid ranking and answer quality
+after: [fn-216-fast-semantic-retrieval-and-a-retrieval]
+---
+
 # Hybrid ranking and answer quality
 
 ## Goal & Context

@@ -1,3 +1,9 @@
+---
+id: fn-149-request-local-retrieval-hydration-reuse
+title: Request-local retrieval hydration reuse
+after: [fn-143-paired-retrieval-quality-and-resource]
+---
+
 # Request-local retrieval hydration reuse
 
 ## Conversation Evidence

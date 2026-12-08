@@ -1,3 +1,8 @@
+---
+id: fn-163-support-multiple-authorized-moderation
+title: Support multiple authorized moderation accounts
+---
+
 # Multiple authorized moderation accounts
 
 ## Goal & Context

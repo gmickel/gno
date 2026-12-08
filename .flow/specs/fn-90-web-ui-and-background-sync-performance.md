@@ -1,3 +1,8 @@
+---
+id: fn-90-web-ui-and-background-sync-performance
+title: Web UI and background sync performance
+---
+
 # fn-90 Web UI and background sync performance
 
 ## Goal & Context

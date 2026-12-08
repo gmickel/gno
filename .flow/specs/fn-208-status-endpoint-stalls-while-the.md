@@ -1,3 +1,8 @@
+---
+id: fn-208-status-endpoint-stalls-while-the
+title: Status endpoint stalls while the resident is busy
+---
+
 # Status endpoint stalls while the resident is busy
 
 ## Problem

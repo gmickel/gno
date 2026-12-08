@@ -1,3 +1,8 @@
+---
+id: fn-129-gno-agents-install-global-instruction
+title: "gno agents install — global instruction-block installer for harness files"
+---
+
 ## Goal & Context
 
 Agents only use GNO well when the operator hand-authors usage instructions into harness files, and hand-pasted blocks rot. Ship `gno agents install`: a first-class, marker-managed installer for a compact GNO protocol block in the GLOBAL (user-scope) instruction files of every supported harness. Strategy: vault note "GNO Competitive Gap Analysis (2026-09)" — global instructions are the decided primary discovery channel; per-prompt hook recall was explicitly rejected.

@@ -1,3 +1,8 @@
+---
+id: fn-234-lossless-vector-search-hot-fixes-and-db
+title: Lossless vector search hot fixes and DB hygiene
+---
+
 # Lossless vector search hot fixes and DB hygiene
 
 ## Conversation Evidence

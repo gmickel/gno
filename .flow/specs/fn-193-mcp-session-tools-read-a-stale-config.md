@@ -1,3 +1,8 @@
+---
+id: fn-193-mcp-session-tools-read-a-stale-config
+title: MCP session tools read a stale config
+---
+
 # MCP session tools read a stale config
 
 ## Goal & Context

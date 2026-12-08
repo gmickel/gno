@@ -1,3 +1,8 @@
+---
+id: fn-157-pin-memory-candidate-match-fixture-clock
+title: Pin memory candidate-match fixture clock
+---
+
 # Pin the memory candidate-match fixture clock
 
 ## Goal

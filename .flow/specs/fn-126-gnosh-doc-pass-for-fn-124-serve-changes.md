@@ -1,3 +1,8 @@
+---
+id: fn-126-gnosh-doc-pass-for-fn-124-serve-changes
+title: gno.sh doc pass for fn-124 serve changes (post-merge)
+---
+
 ## Why
 
 PR #200 (fn-124, external contribution from DanielKillenberger) changes user-facing serve behavior: default `gno serve` is the production bundle, `--dev` is the HMR switch, and docs/WEB-UI.md documents first-page-load bars (P95 first paint of home chrome <= 200ms, P95 TTI <= 1s, localhost production cold-cache harness). The hosted website repo (`~/work/gno.sh`, private) could not be updated by the contributor and must be reconciled after the PR merges.

@@ -1,3 +1,8 @@
+---
+id: fn-228-profile-apply-keeps-collection-settings
+title: Profile apply keeps collection settings it does not own
+---
+
 ## Problem
 
 `gno profile apply` builds the target collection's config entry from the profile, plus a fixed list of settings it carries over: `updateCmd`, `updateCmdTimeoutMs`, `languageHint`, `models`, `recordAdapters` and `audit`. Apply drops every other existing setting:

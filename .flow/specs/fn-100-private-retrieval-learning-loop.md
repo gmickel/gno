@@ -1,3 +1,13 @@
+---
+id: fn-100-private-retrieval-learning-loop
+title: Private Retrieval Learning Loop
+tracker:
+  id: "41b1bef0-8496-4ec6-ab4a-d750b9ae3a50"
+  identifier: "GNO-11"
+  url: "https://linear.app/gmickel/issue/GNO-11"
+after: [fn-99-resident-local-context-gateway]
+---
+
 # fn-100 Private Retrieval Learning Loop
 
 ## Goal & Context

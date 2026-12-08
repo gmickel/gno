@@ -1,3 +1,8 @@
+---
+id: fn-174-preserve-complementary-capsule-evidence
+title: Preserve complementary Capsule evidence beyond lexical facet coverage
+---
+
 # Preserve complementary Capsule evidence beyond lexical facet coverage
 
 ## Goal

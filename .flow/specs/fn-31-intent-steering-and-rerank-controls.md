@@ -1,3 +1,8 @@
+---
+id: fn-31-intent-steering-and-rerank-controls
+title: Intent steering and rerank controls
+---
+
 # Intent steering and rerank controls
 
 ## Goal

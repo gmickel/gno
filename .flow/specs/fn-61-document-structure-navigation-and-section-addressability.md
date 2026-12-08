@@ -1,3 +1,9 @@
+---
+id: fn-61-document-structure-navigation-and-section-addressability
+title: Document structure navigation and section addressability
+after: [fn-41-document-workspace-foundation-for, fn-53-desktop-beta-app-level-tabs-and-multi, fn-59-workspace-native-note-creation-and-open-or-create]
+---
+
 # fn-61 Document structure navigation and section addressability
 
 ## Goal & Context

@@ -1,3 +1,8 @@
+---
+id: fn-143-paired-retrieval-quality-and-resource
+title: Paired retrieval quality and resource acceptance
+---
+
 # Paired retrieval quality and resource acceptance
 
 ## Conversation Evidence

@@ -1,3 +1,8 @@
+---
+id: fn-169-compiled-project-context-from-verified
+title: Compiled project context from verified Capsules
+---
+
 # Compiled project context from verified Capsules
 
 ## Goal & Context

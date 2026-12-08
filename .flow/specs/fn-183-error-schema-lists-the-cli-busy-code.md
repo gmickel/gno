@@ -1,3 +1,8 @@
+---
+id: fn-183-error-schema-lists-the-cli-busy-code
+title: Error schema lists the CLI BUSY code
+---
+
 # Error schema lists the CLI BUSY code
 
 ## Goal & Context

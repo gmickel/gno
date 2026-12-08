@@ -1,3 +1,9 @@
+---
+id: fn-46-desktop-beta-file-lifecycle-and-finder
+title: "Desktop Beta: File Lifecycle and Finder Integration"
+after: [fn-41-document-workspace-foundation-for, fn-45-desktop-beta-workspace-navigation, fn-53-desktop-beta-app-level-tabs-and-multi]
+---
+
 # Desktop Beta: File Lifecycle and Finder Integration
 
 ## Overview

@@ -1,3 +1,8 @@
+---
+id: fn-199-follow-ups-after-283-huge-markdown
+title: "Follow-ups after 2.8.3: huge Markdown tables, doctor on empty collections, Windows update hang, trace-graph similarity"
+---
+
 # Follow-ups after 2.8.3: huge Markdown tables, doctor on empty collections, a Windows update hang, trace-graph similarity
 
 ## Goal & Context

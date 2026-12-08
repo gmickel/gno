@@ -1,3 +1,8 @@
+---
+id: fn-211-a-failing-file-makes-the-watcher-re
+title: A failing file makes the watcher re-sync the whole collection
+---
+
 # A failing file makes the watcher re-sync the whole collection forever
 
 ## Problem

@@ -1,3 +1,12 @@
+---
+id: fn-92-trustworthy-local-context-compiler
+title: Trustworthy Local Context Compiler Program
+tracker:
+  id: "49ebce76-f2ba-4e7f-94a6-6b5b6363515c"
+  identifier: "GNO-6"
+  url: "https://linear.app/gmickel/issue/GNO-6"
+---
+
 # fn-92 Trustworthy Local Context Compiler Program
 
 ## Goal & Context

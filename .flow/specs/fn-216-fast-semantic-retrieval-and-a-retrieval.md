@@ -1,3 +1,8 @@
+---
+id: fn-216-fast-semantic-retrieval-and-a-retrieval
+title: Fast semantic retrieval and a retrieval ladder that uses it
+---
+
 # Fast semantic retrieval and a retrieval ladder that uses it
 
 ## Goal & Context

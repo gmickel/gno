@@ -1,3 +1,8 @@
+---
+id: fn-189-piped-cli-output-is-truncated-at-exit
+title: Piped CLI output is truncated at exit
+---
+
 # Piped CLI output is truncated at exit
 
 ## Goal & Context

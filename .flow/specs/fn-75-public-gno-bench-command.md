@@ -1,3 +1,8 @@
+---
+id: fn-75-public-gno-bench-command
+title: Public gno bench command
+---
+
 # Public gno bench command
 
 ## Problem

@@ -1,3 +1,8 @@
+---
+id: fn-210-residents-ignore-sighup-and-exit
+title: Residents ignore SIGHUP and exit without cleanup
+---
+
 # Residents ignore SIGHUP and exit without cleanup
 
 ## Problem

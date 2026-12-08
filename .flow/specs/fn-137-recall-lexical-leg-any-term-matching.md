@@ -1,3 +1,8 @@
+---
+id: fn-137-recall-lexical-leg-any-term-matching
+title: "Recall lexical leg: any-term matching for question-shaped queries"
+---
+
 ## Goal & Context
 
 `gno recall` runs its lexical leg through BM25 with all-terms (AND) semantics. On a memory collection without vectors, a question-shaped turn ("which branch does the QA canary deploy from?") matches nothing because the question words are required terms. Observed live during fn-135.1 on ivan: the first Hermes prefetch injected nothing until the collection was embedded; the Hermes provider now logs a one-time warning while recall reports `mode: lexical`, and README/MEMORY.md tell operators to embed the collection.

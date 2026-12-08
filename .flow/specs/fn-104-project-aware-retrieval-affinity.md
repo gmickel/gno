@@ -1,3 +1,13 @@
+---
+id: fn-104-project-aware-retrieval-affinity
+title: Project-Aware Retrieval Affinity
+tracker:
+  id: "7c28e04c-3de7-46a5-a89e-9b6fdb5306c8"
+  identifier: "GNO-15"
+  url: "https://linear.app/gmickel/issue/GNO-15"
+after: [fn-103-capsule-distribution-and-commercial]
+---
+
 # fn-104 Project-Aware Retrieval Affinity
 
 ## Goal & Context

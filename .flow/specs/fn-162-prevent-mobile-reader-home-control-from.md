@@ -1,3 +1,8 @@
+---
+id: fn-162-prevent-mobile-reader-home-control-from
+title: Prevent mobile reader home control from obscuring visibility badge
+---
+
 # Prevent reader home control from obscuring visibility on mobile
 
 ## Goal & Context

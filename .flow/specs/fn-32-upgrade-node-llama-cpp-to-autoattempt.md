@@ -1,3 +1,8 @@
+---
+id: fn-32-upgrade-node-llama-cpp-to-autoattempt
+title: Upgrade node-llama-cpp to autoAttempt build path
+---
+
 # Upgrade node-llama-cpp to autoAttempt build path
 
 ## Goal

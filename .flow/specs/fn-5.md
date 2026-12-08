@@ -1,3 +1,8 @@
+---
+id: fn-5
+title: Update screenshots for v0.12
+---
+
 # Update screenshots for v0.12
 
 **Migrated from:** gno-lvf

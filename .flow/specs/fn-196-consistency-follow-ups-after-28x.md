@@ -1,3 +1,8 @@
+---
+id: fn-196-consistency-follow-ups-after-28x
+title: Consistency follow-ups after 2.8.x
+---
+
 # Consistency follow-ups after 2.8.x: live config, vector maintenance, similar, link edges
 
 ## Goal & Context

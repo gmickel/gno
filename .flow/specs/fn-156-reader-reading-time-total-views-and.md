@@ -1,3 +1,9 @@
+---
+id: fn-156-reader-reading-time-total-views-and
+title: Reader reading time, total views, and Markdown copy
+after: [fn-153-publishing-permissions-public]
+---
+
 # Reader reading time, total views, and Markdown copy
 
 ## Conversation Evidence

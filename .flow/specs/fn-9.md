@@ -1,3 +1,8 @@
+---
+id: fn-9
+title: Fix bun test failures in cli search/tag/global options
+---
+
 # Fix bun test failures in cli search/tag/global options
 
 **Migrated from:** gno-1za

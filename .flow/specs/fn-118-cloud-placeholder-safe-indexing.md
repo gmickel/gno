@@ -1,3 +1,12 @@
+---
+id: fn-118-cloud-placeholder-safe-indexing
+title: Cloud-placeholder-safe indexing
+tracker:
+  id: "4dc267c2-8b17-484a-96c1-696b67438c84"
+  identifier: "GNO-29"
+  url: "https://linear.app/gmickel/issue/GNO-29"
+---
+
 # Cloud-placeholder-safe indexing
 
 ## Overview

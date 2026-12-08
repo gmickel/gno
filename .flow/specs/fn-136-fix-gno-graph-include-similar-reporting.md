@@ -1,3 +1,8 @@
+---
+id: fn-136-fix-gno-graph-include-similar-reporting
+title: Fix gno graph --include-similar reporting sqlite-vec unavailable
+---
+
 # Stub: `gno graph --include-similar` reports sqlite-vec unavailable while `gno similar` works
 
 ## Observed (2026-09-02, gno 1.38.0)

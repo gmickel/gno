@@ -1,3 +1,8 @@
+---
+id: fn-128-document-grok-buildcursor-skill
+title: "Document Grok Build/Cursor skill-directory compat; decide on explicit installer targets"
+---
+
 ## Why
 
 The gno.sh site now states (verified against Cursor docs and x.ai Grok Build docs, 2026-09-01) that Grok Build and Cursor read the Claude skill directory automatically, so `gno skill install --target claude` covers them. GNO's own docs and skill installer do not say this anywhere, and `gno skill install --help` lists only claude, codex, opencode, openclaw, hermes, all.

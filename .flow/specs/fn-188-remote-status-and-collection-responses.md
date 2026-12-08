@@ -1,3 +1,8 @@
+---
+id: fn-188-remote-status-and-collection-responses
+title: Remote status and collection responses expose owner config paths
+---
+
 # Remote status and collection responses expose owner config paths
 
 ## Goal & Context

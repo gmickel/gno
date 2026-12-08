@@ -1,3 +1,13 @@
+---
+id: fn-111-collection-egress-policies
+title: Collection Egress Policies
+tracker:
+  id: "820571cb-470f-48b5-b9df-e73d9d695026"
+  identifier: "GNO-21"
+  url: "https://linear.app/gmickel/issue/GNO-21"
+after: [fn-110-file-and-export-first-source-adapters]
+---
+
 # fn-111 Collection Egress Policies
 
 ## Goal & Context

@@ -1,3 +1,8 @@
+---
+id: fn-192-document-lookups-that-plan-on-the
+title: Document lookups that plan on the active index
+---
+
 # Document lookups that plan on the active index
 
 ## Goal & Context

@@ -1,3 +1,9 @@
+---
+id: fn-132-wired-loop-capture-parity-changes
+title: "Wired loop: capture parity, changes --follow, findings pass, staged resumable indexing"
+after: [fn-130-memory-slice-rememberrecall-contracts]
+---
+
 ## Goal & Context
 
 Ship the operator-wired loop as product, and harden the indexing pipeline that loop depends on. Three loop pieces (strategy note gap 5) plus one field-reported reliability defect: during the 2026-09-01 reference deployment, Bun 1.3.14 on Linux (Thor) crashed once during combined `gno index` (sync + embed in one process); splitting into `gno index --no-embed` followed by `gno embed` completed cleanly. The loop is only trustworthy if its stages are independently resumable and crash-recoverable.

@@ -1,3 +1,8 @@
+---
+id: fn-213-resident-crash-on-old-bun-and-mcp
+title: Resident crash on old Bun and MCP registrations pinned to a versioned Bun
+---
+
 # Resident crash on an old Bun, and MCP registrations pinned to a versioned Bun
 
 ## Goal & Context

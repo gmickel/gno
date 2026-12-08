@@ -1,3 +1,8 @@
+---
+id: fn-182-web-ui-polish-after-retry-safe-writes
+title: Web UI polish after retry-safe writes
+---
+
 # Web UI polish after retry-safe writes
 
 ## Goal & Context
