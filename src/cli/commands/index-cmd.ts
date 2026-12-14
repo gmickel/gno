@@ -7,7 +7,10 @@
  * @module src/cli/commands/indexCmd
  */
 
-import { resolveReindexScope } from "../../core/reindex-paths";
+import {
+  parsePathsFromStdin,
+  resolveReindexScope,
+} from "../../core/reindex-paths";
 import {
   type CliWriteLeaseOptions,
   type WriteLeaseContention,
@@ -48,6 +51,8 @@ export interface IndexOptions extends CliWriteLeaseOptions {
   collection?: string;
   /** Reindex only these files of `collection` */
   paths?: string[];
+  /** Read newline-delimited file paths for `collection` from stdin */
+  pathsStdin?: boolean;
   /** Run ingestion only, skip embedding */
   noEmbed?: boolean;
   /** Download models if missing */
@@ -179,6 +184,22 @@ function embedReceipt(result: EmbedResult): EmbedStageReceipt {
  * Execute gno index command.
  */
 export async function index(options: IndexOptions = {}): Promise<IndexResult> {
+  let requestedPaths = options.paths;
+  if (options.pathsStdin) {
+    // Reject invalid flag combinations before waiting on stdin or taking the write lease.
+    if (!options.collection) {
+      throw new CliError("VALIDATION", "paths require a collection");
+    }
+    if (options.gitPull) {
+      throw new CliError(
+        "VALIDATION",
+        "paths cannot be combined with gitPull or an update command"
+      );
+    }
+    const stdinPaths = parsePathsFromStdin(await Bun.stdin.text());
+    requestedPaths = [...(options.paths ?? []), ...stdinPaths];
+  }
+
   return await withCliWriteLease(options, async () => {
     const initResult = await initStore({
       configPath: options.configPath,
@@ -194,8 +215,11 @@ export async function index(options: IndexOptions = {}): Promise<IndexResult> {
     try {
       paths = await resolveReindexScope(
         options.collection ? (collections[0] ?? null) : null,
-        options.paths,
-        { gitPull: options.gitPull }
+        requestedPaths,
+        {
+          gitPull: options.gitPull,
+          maxPaths: options.pathsStdin ? null : undefined,
+        }
       );
     } catch (e) {
       await store.close();

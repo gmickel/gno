@@ -95,8 +95,22 @@ export { extractDocumentMetadata } from "./document-metadata";
 /** Default concurrency for file processing */
 const DEFAULT_CONCURRENCY = 1;
 
-/** Batch size for grouping writes into single transaction (Windows perf) */
-const TX_BATCH_SIZE = 50;
+/** Batch size for grouping writes into single transaction (perf) */
+export const TX_BATCH_SIZE = 250;
+
+/**
+ * Minimum age (in ms) between a file's mtime and both the document's
+ * indexed timestamp and current wall clock before trusting (mtime, size)
+ * without re-reading and hashing file bytes.
+ *
+ * Guards against "racily-clean" same-tick overwrites on coarse-granularity
+ * filesystems (1s mtime / 2s FAT / coarse kernel timer ticks) as well as
+ * SQLite's 1-second `datetime('now')` floor truncation.
+ */
+export const STAT_FASTPATH_RACY_MARGIN_MS = 2_000;
+
+const SQLITE_UTC_DATETIME_RE =
+  /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/;
 
 /** Max concurrency to prevent resource exhaustion */
 const MAX_CONCURRENCY = 16;
@@ -128,6 +142,34 @@ type PreparedFileSync =
   | { kind: "write"; persist: () => Promise<FileSyncResult> }
   | { kind: "record-container"; run: () => Promise<FileSyncResult> };
 
+type PreparedPathOp =
+  | { kind: "done"; result: FileSyncResult }
+  | {
+      kind: "record-error";
+      relPath: string;
+      errorRelPath: string;
+      status: "skipped" | "error";
+      code: string;
+      message: string;
+    }
+  | {
+      kind: "inactivate";
+      relPath: string;
+      existingDoc: DocumentRow | null;
+      recordDocuments: DocumentRow[];
+      overrideResult?: FileSyncResult;
+    }
+  | {
+      kind: "write";
+      relPath: string;
+      persist: () => Promise<FileSyncResult>;
+    }
+  | {
+      kind: "record-container-done";
+      relPath: string;
+      result: FileSyncResult;
+    };
+
 /** A file still being indexed this long (or half its budget) is reported. */
 export const SLOW_CONVERSION_NOTICE_MS = 10_000;
 const BYTES_PER_MB = 1_048_576;
@@ -156,6 +198,95 @@ const NON_RETRYABLE_CONVERSION_ERROR_CODES = new Set([
   "TOO_LARGE",
   "UNSUPPORTED",
 ]);
+
+/**
+ * Parse an ISO-8601 or SQLite UTC `datetime('now')` string into UTC epoch ms.
+ * SQLite stores `YYYY-MM-DD HH:MM:SS` in UTC without a timezone suffix; JS
+ * `Date.parse` would treat that form as local time unless normalized to `...Z`.
+ */
+export function parseTimestampMs(
+  value: string | null | undefined
+): number | null {
+  if (!value) return null;
+  const normalized = SQLITE_UTC_DATETIME_RE.test(value)
+    ? `${value.replace(" ", "T")}Z`
+    : value;
+  const ms = Date.parse(normalized);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function contentTypeRulesMatch(
+  existing: DocumentRow,
+  contentTypeRulesFingerprint: string
+): boolean {
+  const hasLegacyEmptyRulesFingerprint =
+    existing.contentTypeRulesFingerprint === null &&
+    contentTypeRulesFingerprint === EMPTY_CONTENT_TYPE_RULES_FINGERPRINT;
+  return (
+    existing.contentTypeRulesFingerprint === contentTypeRulesFingerprint ||
+    hasLegacyEmptyRulesFingerprint
+  );
+}
+
+/**
+ * Determine whether an existing indexed document can safely skip reading and
+ * SHA-256 hashing its source bytes based on matching `(mtime, size)` stat metadata.
+ */
+export function canSkipByStatFastPath(input: {
+  existing: DocumentRow | null;
+  sourceSize: number;
+  sourceMtime: string;
+  contentTypeRulesFingerprint: string;
+  hasActivePriorRecords: boolean;
+  availabilityMode: "any" | "local";
+  nowMs?: number;
+}): boolean {
+  const {
+    existing,
+    sourceSize,
+    sourceMtime,
+    contentTypeRulesFingerprint,
+    hasActivePriorRecords,
+    availabilityMode,
+  } = input;
+
+  // Local availability mode must perform its guarded content-boundary read
+  // (e.g. cloud placeholders retain logical stat size and mtime on disk).
+  if (availabilityMode === "local") return false;
+
+  if (!existing || !existing.active) return false;
+  if (!existing.mirrorHash || existing.lastErrorCode) return false;
+  if (hasActivePriorRecords) return false;
+  if (
+    existing.ingestVersion === null ||
+    existing.ingestVersion < INGEST_VERSION
+  ) {
+    return false;
+  }
+  if (!contentTypeRulesMatch(existing, contentTypeRulesFingerprint)) {
+    return false;
+  }
+
+  if (
+    typeof existing.sourceSize !== "number" ||
+    existing.sourceSize !== sourceSize ||
+    !existing.sourceMtime ||
+    existing.sourceMtime !== sourceMtime
+  ) {
+    return false;
+  }
+
+  const sourceMtimeMs = parseTimestampMs(sourceMtime);
+  const indexedAtMs = parseTimestampMs(
+    existing.indexedAt ?? existing.updatedAt
+  );
+  const nowMs = input.nowMs ?? Date.now();
+  if (sourceMtimeMs === null || indexedAtMs === null) return false;
+  if (indexedAtMs - sourceMtimeMs < STAT_FASTPATH_RACY_MARGIN_MS) return false;
+  if (nowMs - sourceMtimeMs < STAT_FASTPATH_RACY_MARGIN_MS) return false;
+
+  return true;
+}
 
 /**
  * Decide whether to process a file or skip it.
@@ -216,13 +347,7 @@ function decideAction(
     return { kind: "repair", reason: "ingest version outdated" };
   }
 
-  const hasLegacyEmptyRulesFingerprint =
-    existing.contentTypeRulesFingerprint === null &&
-    contentTypeRulesFingerprint === EMPTY_CONTENT_TYPE_RULES_FINGERPRINT;
-  if (
-    existing.contentTypeRulesFingerprint !== contentTypeRulesFingerprint &&
-    !hasLegacyEmptyRulesFingerprint
-  ) {
+  if (!contentTypeRulesMatch(existing, contentTypeRulesFingerprint)) {
     return { kind: "repair", reason: "content type rules changed" };
   }
 
@@ -757,6 +882,48 @@ export class SyncService {
         };
       }
 
+      // Resolve existing doc before reading bytes so unchanged files can take
+      // the safe (mtime, size) fast-path without reading or hashing file data.
+      let resolvedExisting: DocumentRow | null;
+      if (context?.preloaded !== undefined) {
+        resolvedExisting = context.preloaded.existing;
+      } else {
+        const existingResult = await store.getDocument(
+          collection.name,
+          entry.relPath
+        );
+        resolvedExisting = existingResult.ok ? existingResult.value : null;
+      }
+
+      let preloadedPriorRecords = context?.preloaded?.priorRecordDocuments;
+      if (
+        canSkipByStatFastPath({
+          existing: resolvedExisting,
+          sourceSize,
+          sourceMtime,
+          contentTypeRulesFingerprint,
+          hasActivePriorRecords: false,
+          availabilityMode,
+        })
+      ) {
+        if (preloadedPriorRecords === undefined) {
+          preloadedPriorRecords = mustOk(
+            await store.listRecordDocuments(collection.name, entry.relPath),
+            "listRecordDocuments",
+            { collection: collection.name, relPath: entry.relPath }
+          );
+        }
+        const hasActivePriorRecords = preloadedPriorRecords.some(
+          (document) => document.active
+        );
+        if (!hasActivePriorRecords) {
+          return {
+            kind: "done",
+            result: { relPath: entry.relPath, status: "unchanged" },
+          };
+        }
+      }
+
       const bytes = guardedBytes ?? (await Bun.file(entry.absPath).bytes());
       const generatedPrefix = bytes.subarray(0, 4096);
       if (isCompiledContextContent(generatedPrefix)) {
@@ -767,7 +934,7 @@ export class SyncService {
       const mime = this.mimeDetector.detect(entry.relPath, sniffBytes);
 
       const priorRecordDocuments =
-        context?.preloaded?.priorRecordDocuments ??
+        preloadedPriorRecords ??
         mustOk(
           await store.listRecordDocuments(collection.name, entry.relPath),
           "listRecordDocuments",
@@ -780,16 +947,6 @@ export class SyncService {
       const sourceHash = hasher.digest("hex");
 
       // 4. Check existing doc for skip/repair decision
-      let resolvedExisting: DocumentRow | null;
-      if (context?.preloaded !== undefined) {
-        resolvedExisting = context.preloaded.existing;
-      } else {
-        const existingResult = await store.getDocument(
-          collection.name,
-          entry.relPath
-        );
-        resolvedExisting = existingResult.ok ? existingResult.value : null;
-      }
       const decision = decideAction(
         resolvedExisting,
         sourceHash,
@@ -1344,6 +1501,71 @@ export class SyncService {
     );
   }
 
+  private async collectPostWriteProjectionIds(
+    collection: Collection,
+    store: StorePort,
+    relPath: string,
+    projectionSourceIds: Set<number>
+  ): Promise<FileSyncResult | null> {
+    const currentResult = await store.getDocument(collection.name, relPath);
+    if (!currentResult.ok) {
+      return {
+        relPath,
+        status: "error",
+        errorCode: currentResult.error.code,
+        errorMessage: currentResult.error.message,
+      };
+    }
+    const currentDoc = currentResult.value;
+    if (currentDoc?.active) {
+      const collectError = await this.collectProjectionSourceIds(
+        store,
+        currentDoc.id,
+        projectionSourceIds
+      );
+      if (collectError) {
+        return {
+          relPath,
+          status: "error",
+          errorCode: collectError.code,
+          errorMessage: collectError.message,
+        };
+      }
+    }
+    const currentDocuments = await store.listRecordDocuments(
+      collection.name,
+      relPath
+    );
+    if (!currentDocuments.ok) {
+      return {
+        relPath,
+        status: "error",
+        errorCode: currentDocuments.error.code,
+        errorMessage: currentDocuments.error.message,
+      };
+    }
+    for (const recordDocument of currentDocuments.value) {
+      if (!recordDocument.active) {
+        continue;
+      }
+      const collectError = await this.collectProjectionSourceIds(
+        store,
+        recordDocument.id,
+        projectionSourceIds
+      );
+      if (collectError) {
+        return {
+          relPath,
+          status: "error",
+          errorCode: collectError.code,
+          errorMessage: collectError.message,
+        };
+      }
+    }
+    return null;
+  }
+
+  // oxlint-disable-next-line max-lines-per-function -- targeted path sync with batched transactions
   async syncPaths(
     collection: Collection,
     store: StorePort,
@@ -1409,30 +1631,34 @@ export class SyncService {
       return null;
     };
 
-    for (const relPath of relPaths) {
+    const prepareOnePath = async (relPath: string): Promise<PreparedPathOp> => {
       const recordDocumentsResult = await store.listRecordDocuments(
         collection.name,
         relPath
       );
       if (!recordDocumentsResult.ok) {
-        results.push({
-          relPath,
-          status: "error",
-          errorCode: recordDocumentsResult.error.code,
-          errorMessage: recordDocumentsResult.error.message,
-        });
-        continue;
+        return {
+          kind: "done",
+          result: {
+            relPath,
+            status: "error",
+            errorCode: recordDocumentsResult.error.code,
+            errorMessage: recordDocumentsResult.error.message,
+          },
+        };
       }
       const recordDocuments = recordDocumentsResult.value;
       const existingResult = await store.getDocument(collection.name, relPath);
       if (!existingResult.ok) {
-        results.push({
-          relPath,
-          status: "error",
-          errorCode: existingResult.error.code,
-          errorMessage: existingResult.error.message,
-        });
-        continue;
+        return {
+          kind: "done",
+          result: {
+            relPath,
+            status: "error",
+            errorCode: existingResult.error.code,
+            errorMessage: existingResult.error.message,
+          },
+        };
       }
       const existingDoc = existingResult.value;
 
@@ -1446,21 +1672,14 @@ export class SyncService {
         const status = isSourceAvailabilitySkip(unprovenPrefix.code)
           ? "skipped"
           : "error";
-        await store
-          .recordError({
-            collection: collection.name,
-            relPath: unprovenPrefix.relPath || relPath,
-            code: unprovenPrefix.code,
-            message: unprovenPrefix.message,
-          })
-          .catch(() => undefined);
-        results.push({
+        return {
+          kind: "record-error",
           relPath,
+          errorRelPath: unprovenPrefix.relPath || relPath,
           status,
-          errorCode: unprovenPrefix.code,
-          errorMessage: unprovenPrefix.message,
-        });
-        continue;
+          code: unprovenPrefix.code,
+          message: unprovenPrefix.message,
+        };
       }
 
       const absPath = join(collection.path, relPath);
@@ -1473,27 +1692,31 @@ export class SyncService {
             ? String(error.code)
             : undefined;
         if (errorCode !== "ENOENT") {
-          results.push({
-            relPath,
-            status: "error",
-            errorCode: "STAT_FAILED",
-            errorMessage:
-              error instanceof Error ? error.message : "Failed to stat file",
-          });
-          continue;
+          return {
+            kind: "done",
+            result: {
+              relPath,
+              status: "error",
+              errorCode: "STAT_FAILED",
+              errorMessage:
+                error instanceof Error ? error.message : "Failed to stat file",
+            },
+          };
         }
         // A file is only proven deleted while its collection root can be
         // listed. Checked per absence: the root can vanish mid-batch.
         const rootError = await unavailableRootMessage(collection.path);
         if (rootError) {
           rootUnavailable = rootError;
-          results.push({
-            relPath,
-            status: "error",
-            errorCode: "SOURCE_AVAILABILITY_UNKNOWN",
-            errorMessage: rootError,
-          });
-          continue;
+          return {
+            kind: "done",
+            result: {
+              relPath,
+              status: "error",
+              errorCode: "SOURCE_AVAILABILITY_UNKNOWN",
+              errorMessage: rootError,
+            },
+          };
         }
         const preCollectFailed = await collectPreWriteSources(
           relPath,
@@ -1501,29 +1724,39 @@ export class SyncService {
           recordDocuments
         );
         if (preCollectFailed) {
-          results.push(preCollectFailed);
-          continue;
+          return { kind: "done", result: preCollectFailed };
         }
-        const inactive = await this.inactivateOneAbsentSource(
-          collection,
-          store,
+        const hasActiveToInactivate =
+          Boolean(existingDoc?.active) ||
+          recordDocuments.some((document) => document.active);
+        if (!hasActiveToInactivate) {
+          return {
+            kind: "done",
+            result: {
+              relPath,
+              status: existingDoc ? "unchanged" : "skipped",
+              docid: existingDoc?.docid,
+            },
+          };
+        }
+        return {
+          kind: "inactivate",
           relPath,
-          projectionSourceIds,
-          { existingDoc, recordDocuments }
-        );
-        results.push(inactive.result);
-        markedInactive += inactive.markedInactive;
-        continue;
+          existingDoc,
+          recordDocuments,
+        };
       }
 
       if (!stats.isFile()) {
-        results.push({
-          relPath,
-          status: "error",
-          errorCode: "NOT_FILE",
-          errorMessage: "Path is not a file",
-        });
-        continue;
+        return {
+          kind: "done",
+          result: {
+            relPath,
+            status: "error",
+            errorCode: "NOT_FILE",
+            errorMessage: "Path is not a file",
+          },
+        };
       }
 
       let canonicalSourcePath: string;
@@ -1538,23 +1771,27 @@ export class SyncService {
           sourceRelative.startsWith(`..${sep}`) ||
           isAbsolute(sourceRelative)
         ) {
-          results.push({
-            relPath,
-            status: "error",
-            errorCode: "PATH_OUTSIDE_COLLECTION",
-            errorMessage: "Source path resolves outside the collection root.",
-          });
-          continue;
+          return {
+            kind: "done",
+            result: {
+              relPath,
+              status: "error",
+              errorCode: "PATH_OUTSIDE_COLLECTION",
+              errorMessage: "Source path resolves outside the collection root.",
+            },
+          };
         }
         canonicalSourcePath = sourcePath;
       } catch {
-        results.push({
-          relPath,
-          status: "error",
-          errorCode: "PATH_UNRESOLVED",
-          errorMessage: "Source path could not be resolved safely.",
-        });
-        continue;
+        return {
+          kind: "done",
+          result: {
+            relPath,
+            status: "error",
+            errorCode: "PATH_UNRESOLVED",
+            errorMessage: "Source path could not be resolved safely.",
+          },
+        };
       }
 
       const sourceMtime = stats.mtime.toISOString();
@@ -1598,25 +1835,24 @@ export class SyncService {
             recordDocuments
           );
           if (preCollectFailed) {
-            results.push(preCollectFailed);
-            continue;
+            return { kind: "done", result: preCollectFailed };
           }
-          const inactive = await this.inactivateOneAbsentSource(
-            collection,
-            store,
+          const hasActiveToInactivate =
+            Boolean(existingDoc?.active) ||
+            recordDocuments.some((document) => document.active);
+          if (!hasActiveToInactivate) {
+            return { kind: "done", result };
+          }
+          return {
+            kind: "inactivate",
             relPath,
-            projectionSourceIds,
-            { existingDoc, recordDocuments }
-          );
-          markedInactive += inactive.markedInactive;
-          results.push(
-            inactive.result.status === "error" ? inactive.result : result
-          );
-          continue;
+            existingDoc,
+            recordDocuments,
+            overrideResult: result,
+          };
         }
         // Unchanged (or read-only NOT_FILE/NOT_FOUND): skip backlink & post-write queries.
-        results.push(result);
-        continue;
+        return { kind: "done", result };
       }
 
       // Collect pre-write projection sources BEFORE persisting any change so a
@@ -1627,80 +1863,198 @@ export class SyncService {
         recordDocuments
       );
       if (preCollectFailed) {
-        results.push(preCollectFailed);
-        continue;
+        return { kind: "done", result: preCollectFailed };
       }
 
-      const result =
-        preparedFile.kind === "record-container"
-          ? await preparedFile.run()
-          : await preparedFile.persist();
-      results.push(result);
-      if (
-        result.status === "unchanged" ||
-        result.status === "error" ||
-        result.status === "skipped"
-      ) {
-        continue;
+      if (preparedFile.kind === "record-container") {
+        // Record containers manage their own streaming + single transaction
+        // outside the batch BEGIN IMMEDIATE so they never hold a write lock while parsing.
+        const result = await preparedFile.run();
+        return { kind: "record-container-done", relPath, result };
       }
-      // Post-write projection identity must succeed so typed-edge cleanup can run.
-      const currentResult = await store.getDocument(collection.name, relPath);
-      if (!currentResult.ok) {
-        results[results.length - 1] = {
-          relPath,
-          status: "error",
-          errorCode: currentResult.error.code,
-          errorMessage: currentResult.error.message,
-        };
-        continue;
-      }
-      const currentDoc = currentResult.value;
-      if (currentDoc?.active) {
-        const collectError = await this.collectProjectionSourceIds(
-          store,
-          currentDoc.id,
-          projectionSourceIds
-        );
-        if (collectError) {
-          results[results.length - 1] = {
-            relPath,
-            status: "error",
-            errorCode: collectError.code,
-            errorMessage: collectError.message,
-          };
-          continue;
-        }
-      }
-      const currentDocuments = await store.listRecordDocuments(
-        collection.name,
-        relPath
-      );
-      if (!currentDocuments.ok) {
-        results[results.length - 1] = {
-          relPath,
-          status: "error",
-          errorCode: currentDocuments.error.code,
-          errorMessage: currentDocuments.error.message,
-        };
-        continue;
-      }
-      for (const recordDocument of currentDocuments.value) {
-        if (!recordDocument.active) {
-          continue;
-        }
-        const collectError = await this.collectProjectionSourceIds(
-          store,
-          recordDocument.id,
-          projectionSourceIds
-        );
-        if (collectError) {
-          results[results.length - 1] = {
-            relPath,
-            status: "error",
-            errorCode: collectError.code,
-            errorMessage: collectError.message,
-          };
+
+      return { kind: "write", relPath, persist: preparedFile.persist };
+    };
+
+    type BatchPathOutcome = {
+      relPath: string;
+      result: FileSyncResult;
+      markedInactive: number;
+      needsPostWriteProjection: boolean;
+    };
+
+    const needsProjection = (status: FileSyncResult["status"]): boolean =>
+      status !== "unchanged" && status !== "error" && status !== "skipped";
+
+    // Prepare each batch outside SQLite write transactions, then commit all
+    // pending writes in one transaction (matching syncCollection's batching).
+    // Split batches on duplicate relPaths so repeated paths see prior writes.
+    let cursor = 0;
+    while (cursor < relPaths.length) {
+      const batch: string[] = [];
+      const batchSeen = new Set<string>();
+      while (cursor < relPaths.length && batch.length < TX_BATCH_SIZE) {
+        const relPath = relPaths[cursor];
+        if (relPath === undefined || batchSeen.has(relPath)) {
           break;
+        }
+        batchSeen.add(relPath);
+        batch.push(relPath);
+        cursor += 1;
+      }
+
+      const preparedOps: PreparedPathOp[] = [];
+      for (const relPath of batch) {
+        preparedOps.push(await prepareOnePath(relPath));
+      }
+
+      let hasWrites = false;
+      for (const op of preparedOps) {
+        if (
+          op.kind === "write" ||
+          op.kind === "inactivate" ||
+          op.kind === "record-error"
+        ) {
+          hasWrites = true;
+          break;
+        }
+      }
+
+      const commitBatch = async (): Promise<BatchPathOutcome[]> => {
+        const outcomes: BatchPathOutcome[] = [];
+        for (const op of preparedOps) {
+          if (op.kind === "done") {
+            outcomes.push({
+              relPath: op.result.relPath,
+              result: op.result,
+              markedInactive: 0,
+              needsPostWriteProjection: false,
+            });
+            continue;
+          }
+          if (op.kind === "record-container-done") {
+            outcomes.push({
+              relPath: op.relPath,
+              result: op.result,
+              markedInactive: 0,
+              needsPostWriteProjection: needsProjection(op.result.status),
+            });
+            continue;
+          }
+          if (op.kind === "record-error") {
+            await store
+              .recordError({
+                collection: collection.name,
+                relPath: op.errorRelPath,
+                code: op.code,
+                message: op.message,
+              })
+              .catch(() => undefined);
+            outcomes.push({
+              relPath: op.relPath,
+              result: {
+                relPath: op.relPath,
+                status: op.status,
+                errorCode: op.code,
+                errorMessage: op.message,
+              },
+              markedInactive: 0,
+              needsPostWriteProjection: false,
+            });
+            continue;
+          }
+          if (op.kind === "inactivate") {
+            const inactive = await this.inactivateOneAbsentSource(
+              collection,
+              store,
+              op.relPath,
+              projectionSourceIds,
+              {
+                existingDoc: op.existingDoc,
+                recordDocuments: op.recordDocuments,
+              }
+            );
+            const result =
+              op.overrideResult && inactive.result.status !== "error"
+                ? op.overrideResult
+                : inactive.result;
+            outcomes.push({
+              relPath: op.relPath,
+              result,
+              markedInactive: inactive.markedInactive,
+              needsPostWriteProjection: false,
+            });
+            continue;
+          }
+          const result = await op.persist();
+          outcomes.push({
+            relPath: op.relPath,
+            result,
+            markedInactive: 0,
+            needsPostWriteProjection: needsProjection(result.status),
+          });
+        }
+        return outcomes;
+      };
+
+      let batchOutcomes: BatchPathOutcome[];
+      if (!hasWrites) {
+        batchOutcomes = await commitBatch();
+      } else if (store.withTransaction) {
+        const txResult = await store.withTransaction(commitBatch);
+        if (txResult.ok) {
+          batchOutcomes = txResult.value;
+        } else {
+          batchOutcomes = preparedOps.map((op) => {
+            if (op.kind === "done") {
+              return {
+                relPath: op.result.relPath,
+                result: op.result,
+                markedInactive: 0,
+                needsPostWriteProjection: false,
+              };
+            }
+            if (op.kind === "record-container-done") {
+              return {
+                relPath: op.relPath,
+                result: op.result,
+                markedInactive: 0,
+                needsPostWriteProjection: needsProjection(op.result.status),
+              };
+            }
+            return {
+              relPath: op.relPath,
+              result: {
+                relPath: op.relPath,
+                status: "error",
+                errorCode: txResult.error.code,
+                errorMessage: txResult.error.message,
+              },
+              markedInactive: 0,
+              needsPostWriteProjection: false,
+            };
+          });
+        }
+      } else {
+        batchOutcomes = await commitBatch();
+      }
+
+      for (const outcome of batchOutcomes) {
+        markedInactive += outcome.markedInactive;
+        const resultIdx = results.length;
+        results.push(outcome.result);
+        if (!outcome.needsPostWriteProjection) {
+          continue;
+        }
+        // Post-write projection identity must succeed so typed-edge cleanup can run.
+        const postError = await this.collectPostWriteProjectionIds(
+          collection,
+          store,
+          outcome.relPath,
+          projectionSourceIds
+        );
+        if (postError) {
+          results[resultIdx] = postError;
         }
       }
     }
