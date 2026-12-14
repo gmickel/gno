@@ -466,6 +466,18 @@ describe("safe (mtime, size) stat fast-path", () => {
       const updatedDoc = await store.getDocument("docs", "stable.md");
       expect(updatedDoc.ok && updatedDoc.value?.title).toBe("Stable B");
 
+      // Full syncCollection with skipStatFastPath: true (used by watcher generation
+      // reconciliation) also catches same-size in-place edits with restored old mtime.
+      await Bun.write(abs, "# Stable C\n\nBody 3333.\n");
+      await utimes(abs, past, past);
+      const watcherRecovery = await sync.syncCollection(collection, store, {
+        projectTypedEdges: false,
+        skipStatFastPath: true,
+      });
+      expect(watcherRecovery.filesUpdated).toBe(1);
+      const recoveredDoc = await store.getDocument("docs", "stable.md");
+      expect(recoveredDoc.ok && recoveredDoc.value?.title).toBe("Stable C");
+
       // On POSIX, targeted syncPaths also catches a symlink retargeted to a same-size older file.
       if (process.platform !== "win32") {
         const targetA = join(colDir, "target-a.md");

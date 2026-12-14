@@ -930,6 +930,7 @@ export class SyncService {
       let preloadedPriorRecords = context?.preloaded?.priorRecordDocuments;
       if (
         context?.allowStatFastPath !== false &&
+        options.skipStatFastPath !== true &&
         canSkipByStatFastPath({
           existing: resolvedExisting,
           sourceSize,

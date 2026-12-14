@@ -101,12 +101,15 @@ export async function runGenerationReconcile(
 
     try {
       // Always use live options — content rules may change mid-generation.
+      // Watcher recovery scans must retain content-hash authority so same-size
+      // edits with restored old mtimes are never skipped.
       const result = await defaultSyncService.syncCollection(
         currentCollection,
         input.store,
         {
           ...input.getCurrentSyncOptions(),
           runUpdateCmd: false,
+          skipStatFastPath: true,
         }
       );
       if (input.disposed()) {
