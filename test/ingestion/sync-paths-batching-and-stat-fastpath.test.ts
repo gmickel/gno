@@ -18,6 +18,7 @@ import { join } from "node:path";
 
 import type { NormalizedContentTypeRule } from "../../src/config";
 import type { Collection } from "../../src/config/types";
+import type { ConversionPipeline } from "../../src/converters/pipeline";
 import type {
   SourceAvailabilityMode,
   SourceContentReaderPort,
@@ -184,6 +185,61 @@ describe("batched syncPaths SQLite transactions", () => {
       // 1 prepareChunking tx + >1 batch commit tx due to TX_BATCH_MAX_BYTES.
       expect(TX_BATCH_MAX_BYTES).toBeGreaterThan(0);
       expect(tx.count()).toBeGreaterThan(2);
+    } finally {
+      await store.close();
+    }
+  });
+
+  test("flushes concurrent syncCollection waves early when tiny sources expand into multi-MB mirrors", async () => {
+    const { colDir, store, collection } = await setupStore(
+      "gno-synccollection-concurrent-byte-cap-"
+    );
+    const tx = instrumentTopLevelTx(store);
+
+    // Tiny 32-byte source files that convert into ~3 MiB markdown (~12 MiB UTF-16
+    // with chunks), simulating compressed PDF/Office expansion under concurrency > 1.
+    const expandedBody = `${"x".repeat(99)}\n`.repeat(30_000);
+    for (let i = 0; i < 6; i += 1) {
+      await Bun.write(join(colDir, `tiny-${i}.md`), `# Tiny ${i}\n\nsmall\n`);
+    }
+
+    const expandingPipeline = {
+      convert: async (input: { relativePath: string }) => {
+        const markdown = `# Expanded ${input.relativePath}\n\n${expandedBody}`;
+        const hasher = new Bun.CryptoHasher("sha256");
+        hasher.update(markdown);
+        return {
+          ok: true as const,
+          value: {
+            markdown,
+            title: input.relativePath,
+            mirrorHash: hasher.digest("hex"),
+            meta: {
+              converterId: "test/expanding",
+              converterVersion: "1.0.0",
+              sourceMime: "text/markdown",
+            },
+          },
+        };
+      },
+    } as unknown as ConversionPipeline;
+
+    const sync = new SyncService(
+      undefined,
+      undefined,
+      undefined,
+      expandingPipeline
+    );
+    try {
+      tx.reset();
+      const res = await sync.syncCollection(collection, store, {
+        concurrency: 2,
+        projectTypedEdges: false,
+      });
+      expect(res.filesAdded).toBe(6);
+      expect(res.filesErrored).toBe(0);
+      // 1 prepareChunking tx + 3 wave commits (2 files per wave hit TX_BATCH_MAX_BYTES).
+      expect(tx.count()).toBe(4);
     } finally {
       await store.close();
     }

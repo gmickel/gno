@@ -544,37 +544,6 @@ const preserveDocumentWithError = (
   changeJournal: false,
 });
 
-/**
- * Simple semaphore for bounded concurrency.
- */
-class Semaphore {
-  private permits: number;
-  private readonly waiting: Array<() => void> = [];
-
-  constructor(permits: number) {
-    this.permits = permits;
-  }
-
-  async acquire(): Promise<void> {
-    if (this.permits > 0) {
-      this.permits -= 1;
-      return;
-    }
-    await new Promise<void>((resolve) => {
-      this.waiting.push(resolve);
-    });
-  }
-
-  release(): void {
-    const next = this.waiting.shift();
-    if (next) {
-      next();
-    } else {
-      this.permits += 1;
-    }
-  }
-}
-
 function summarizePathResults(
   collection: string,
   results: FileSyncResult[],
@@ -2621,7 +2590,6 @@ export class SyncService {
       1,
       Math.min(MAX_CONCURRENCY, options.concurrency ?? DEFAULT_CONCURRENCY)
     );
-    const semaphore = concurrency > 1 ? new Semaphore(concurrency) : undefined;
 
     const prepareBatchEntry = async (
       entry: WalkEntry
@@ -2642,16 +2610,15 @@ export class SyncService {
     let entryCursor = 0;
     while (entryCursor < entries.length) {
       const batch: WalkEntry[] = [];
-      let preparedBatch: PreparedFileSync[];
+      const preparedBatch: PreparedFileSync[] = [];
+      let pendingBytes = 0;
 
-      // Prepare batch outside any SQLite write transaction (sequentially or
-      // with bounded concurrency), preserving deterministic `batch` order and
-      // bounding pending prepared bytes by TX_BATCH_MAX_BYTES so multi-MB files
-      // flush and release memory before preparing subsequent entries.
-      if (!semaphore) {
-        preparedBatch = [];
-        let pendingBytes = 0;
-        while (entryCursor < entries.length && batch.length < TX_BATCH_SIZE) {
+      // Prepare batch outside any SQLite write transaction (sequentially or in
+      // bounded-concurrency waves), preserving deterministic `batch` order and
+      // flushing as soon as prepared output bytes reach TX_BATCH_MAX_BYTES so
+      // small compressed inputs that expand into multi-MB mirrors cannot pile up.
+      while (entryCursor < entries.length && batch.length < TX_BATCH_SIZE) {
+        if (concurrency === 1) {
           const entry = entries[entryCursor];
           if (!entry) break;
           entryCursor += 1;
@@ -2661,38 +2628,35 @@ export class SyncService {
           preparedBatch.push(item);
           if (item.kind === "write") {
             pendingBytes += item.estimatedBytes ?? 0;
-            if (pendingBytes >= TX_BATCH_MAX_BYTES) {
-              break;
+          }
+        } else {
+          const waveLimit = Math.min(
+            concurrency,
+            TX_BATCH_SIZE - batch.length,
+            entries.length - entryCursor
+          );
+          const wave = entries.slice(entryCursor, entryCursor + waveLimit);
+          entryCursor += wave.length;
+          for (const entry of wave) {
+            seenPaths.add(entry.relPath);
+          }
+          const preparedWave = await Promise.all(
+            wave.map((entry) => prepareBatchEntry(entry))
+          );
+          for (let idx = 0; idx < wave.length; idx += 1) {
+            const entry = wave[idx];
+            const item = preparedWave[idx];
+            if (!entry || !item) continue;
+            batch.push(entry);
+            preparedBatch.push(item);
+            if (item.kind === "write") {
+              pendingBytes += item.estimatedBytes ?? 0;
             }
           }
         }
-      } else {
-        let batchSourceBytes = 0;
-        const maxSourceBytes = TX_BATCH_MAX_BYTES / 2;
-        while (entryCursor < entries.length && batch.length < TX_BATCH_SIZE) {
-          const entry = entries[entryCursor];
-          if (!entry) break;
-          if (
-            batch.length > 0 &&
-            batchSourceBytes + entry.size > maxSourceBytes
-          ) {
-            break;
-          }
-          entryCursor += 1;
-          seenPaths.add(entry.relPath);
-          batch.push(entry);
-          batchSourceBytes += entry.size;
+        if (pendingBytes >= TX_BATCH_MAX_BYTES) {
+          break;
         }
-        preparedBatch = await Promise.all(
-          batch.map(async (entry) => {
-            await semaphore.acquire();
-            try {
-              return await prepareBatchEntry(entry);
-            } finally {
-              semaphore.release();
-            }
-          })
-        );
       }
 
       let hasWrites = false;
