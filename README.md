@@ -139,11 +139,13 @@ See the [guide](docs/COMPILED-CONTEXT.md).
 
 <!-- public-truth:current-version -->
 
-> Current source version: **v2.19.0**. See [CHANGELOG.md](./CHANGELOG.md).
+> Current source version: **v2.20.0**. See [CHANGELOG.md](./CHANGELOG.md).
 
 <!-- /public-truth -->
 
 > Full release history: [CHANGELOG.md](./CHANGELOG.md)
+
+- **Reindex files from stdin** (v2.20.0). Pipe one file path per line to [`gno index notes --paths-stdin`](docs/CLI.md#gno-index) to update more than 256 files without reindexing the whole collection.
 
 - **Title and filename name-match boost** (v2.19.0): `gno search` and the BM25 leg of `gno query` now boost documents whose title or filename matches the query before cutting to the result limit, so named documents rank first even when many other documents repeat those terms in their bodies.
 

@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.20.0] - 2026-12-14
+
+Thanks to @DanielKillenberger for contributing these indexing changes (#378).
+
+### Added
+
+- `gno index <collection> --paths-stdin` reads one file path per line, so you can reindex large lists without passing them on the command line. GNO combines stdin with any `--path` arguments, removes duplicates and lifts the 256-path limit for the combined list. It ignores blank lines and preserves spaces in filenames.
+
+### Changed
+
+- Targeted reindexing now groups writes into SQLite transactions. Both targeted and full syncs batch up to 250 files and flush early when the estimated size of prepared data reaches 16 MiB. This soft limit applies only to pending writes.
+
+### Fixed
+
+- If a batch transaction fails during a full sync, GNO reports the error and stops before checking for missing files. Files in later batches stay active, and the watcher can retry the sync.
+
 ## [2.19.0] - 2026-11-27
 
 ### Changed
@@ -3145,7 +3161,8 @@ Re-release of 1.0.2 with a CHANGELOG formatting fix so the Publish workflow's
 | 0.4.0   | 2026-01-01 | Web UI and REST API                        |
 | 0.1.0   | 2025-12-30 | Initial release with full search pipeline  |
 
-[Unreleased]: https://github.com/gmickel/gno/compare/v2.19.0...HEAD
+[Unreleased]: https://github.com/gmickel/gno/compare/v2.20.0...HEAD
+[2.20.0]: https://github.com/gmickel/gno/compare/v2.19.0...v2.20.0
 [2.19.0]: https://github.com/gmickel/gno/compare/v2.18.1...v2.19.0
 [2.18.1]: https://github.com/gmickel/gno/compare/v2.18.0...v2.18.1
 [2.18.0]: https://github.com/gmickel/gno/compare/v2.17.0...v2.18.0
