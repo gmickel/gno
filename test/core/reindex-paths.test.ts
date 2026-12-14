@@ -105,9 +105,11 @@ test("maxPaths: null allows large path batches and deduplicates while still enfo
   expect(excludedErr).toStartWith("INVALID_PATH: private/credentials.md");
 });
 
-test("parsePathsFromStdin trims lines, ignores blank lines, handles CRLF and UTF-8 BOM", () => {
+test("parsePathsFromStdin strips BOM and CRLF, ignores blank lines, and preserves spaces in filenames", () => {
   expect(
-    parsePathsFromStdin("\uFEFF  a.md \r\n\r\n\tsub/b.md\n  \n  c.md  ")
-  ).toEqual(["a.md", "sub/b.md", "c.md"]);
+    parsePathsFromStdin(
+      "\uFEFFa.md\r\n\r\n leading.md\r\ntrailing.md \n   \t  \nsub/b.md\n"
+    )
+  ).toEqual(["a.md", " leading.md", "trailing.md ", "sub/b.md"]);
   expect(parsePathsFromStdin("   \n\r\n\t  ")).toEqual([]);
 });

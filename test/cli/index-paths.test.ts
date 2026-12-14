@@ -100,11 +100,16 @@ test("invalid --path use exits 1 before writing", () => {
   }
 });
 
-test("--paths-stdin handles blank lines, deduplication, combining with --path, deletions, and --json", async () => {
+test("--paths-stdin handles blank lines, filenames with spaces, deduplication, combining with --path, deletions, and --json", async () => {
   await writeFile(join(docs, "a.md"), "# A stdin\n\nalpha\n");
   await writeFile(join(docs, "b.md"), "# B stdin\n\nbravo\n");
+  await writeFile(
+    join(docs, " leading-space.md"),
+    "# Leading Space\n\nspaced\n"
+  );
 
-  const stdinPayload = "\n  a.md  \r\n\r\n./a.md\n  b.md\n  \n";
+  const stdinPayload =
+    "\na.md\r\n\r\n./a.md\nb.md\n leading-space.md\n   \t \n";
   const run = gnoWithStdin(
     stdinPayload,
     "index",
@@ -128,16 +133,17 @@ test("--paths-stdin handles blank lines, deduplication, combining with --path, d
   };
   expect(receipt.success).toBe(true);
   expect(receipt.stages.lexical.state).toBe("completed");
-  expect(receipt.stages.lexical.filesProcessed).toBe(2);
+  expect(receipt.stages.lexical.filesProcessed).toBe(3);
   expect(
     receipt.syncResult.collections[0]?.files?.map((f) => f.relPath)
-  ).toEqual(["a.md", "b.md"]);
+  ).toEqual(["a.md", "b.md", " leading-space.md"]);
   expect(await titles()).toEqual({ "a.md": "A stdin", "b.md": "B stdin" });
 
-  // Delete b.md and pass both deleted and never-existed paths via stdin.
+  // Clean up leading-space.md and test deletion + nonexistent path handling.
+  await rm(join(docs, " leading-space.md"));
   await rm(join(docs, "b.md"));
   const delRun = gnoWithStdin(
-    "b.md\nnever-existed.md\n",
+    "b.md\n leading-space.md\nnever-existed.md\n",
     "index",
     "notes",
     "--paths-stdin",
@@ -153,7 +159,7 @@ test("--paths-stdin handles blank lines, deduplication, combining with --path, d
       }>;
     };
   };
-  expect(delReceipt.syncResult.collections[0]?.filesMarkedInactive).toBe(1);
+  expect(delReceipt.syncResult.collections[0]?.filesMarkedInactive).toBe(2);
   expect(delReceipt.syncResult.collections[0]?.filesSkipped).toBe(1);
   expect((await titles())["b.md"]).toBe(false);
 });
@@ -194,7 +200,11 @@ test("--paths-stdin indexes large batches past MAX_REINDEX_PATHS and TX_BATCH_SI
   expect(receipt.stages.lexical.filesErrored).toBe(0);
 });
 
-test("invalid --paths-stdin use exits 1 before writing", () => {
+test("invalid --paths-stdin use exits 1 before acquiring the write lease or mutating the DB", async () => {
+  // Use a separate data dir without a DB yet so any write-lease or initStore
+  // call would create `.mcp-write.lock` or `index-default.sqlite`.
+  const freshDataDir = join(root, "fresh-data-for-validation");
+  const freshEnv = { ...env, GNO_DATA_DIR: freshDataDir };
   const cases: Array<{ stdin: string; args: string[] }> = [
     { stdin: "a.md\n", args: ["index", "--paths-stdin", "--no-embed"] },
     {
@@ -211,8 +221,19 @@ test("invalid --paths-stdin use exits 1 before writing", () => {
     },
   ];
   for (const c of cases) {
-    const run = gnoWithStdin(c.stdin, ...c.args);
-    expect(run.code).toBe(1);
-    expect(run.stderr.length).toBeGreaterThan(0);
+    const run = Bun.spawnSync(["bun", ENTRY, ...c.args], {
+      env: freshEnv,
+      stdin: Buffer.from(c.stdin, "utf8"),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr.toString().length).toBeGreaterThan(0);
+    expect(
+      await Bun.file(join(freshDataDir, "index-default.sqlite")).exists()
+    ).toBe(false);
+    expect(await Bun.file(join(freshDataDir, ".mcp-write.lock")).exists()).toBe(
+      false
+    );
   }
 });

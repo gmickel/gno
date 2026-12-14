@@ -447,6 +447,11 @@ export interface DocumentInput {
   /** Fingerprint of metadata-affecting content type rules used for derivation. */
   contentTypeRulesFingerprint?: string;
   /**
+   * Optional ISO-8601 UTC timestamp captured before reading source bytes.
+   * Defaults to SQLite `datetime('now')` when omitted.
+   */
+  indexedAt?: string;
+  /**
    * Change-journal metadata for a source lifecycle write. Conversion failures
    * that change source/evidence identity are lifecycle writes; set false only
    * for bookkeeping or repair that must not represent a source change.

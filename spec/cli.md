@@ -1427,7 +1427,7 @@ gno index [collection] [--path <path...>] [--paths-stdin] [--no-embed] [--models
 |--------|------|-------------|
 | `--collection` | string | Scope to single collection |
 | `--path <path...>` | string[] | Reindex only these files of the collection (relative to its root, or absolute inside it); at most 256, not directories; requires a collection, not combinable with `--git-pull` |
-| `--paths-stdin` | boolean | Read newline-delimited file paths of the collection from stdin (trimmed, blank lines ignored, deduplicated; combinable with `--path`; no 256-path cap for large incremental batches); requires a collection, not combinable with `--git-pull` |
+| `--paths-stdin` | boolean | Read newline-delimited file paths of the collection from stdin (blank/whitespace-only lines ignored, leading/trailing spaces in filenames preserved, deduplicated; combinable with `--path`; no 256-path cap for large incremental batches); requires a collection, not combinable with `--git-pull` |
 | `--no-embed` | boolean | Run ingestion only, skip embedding |
 | `--models-pull` | boolean | Download models if missing (prompts unless `--yes`) |
 | `--git-pull` | boolean | Run `git pull` in git repositories |

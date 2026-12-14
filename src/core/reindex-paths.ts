@@ -36,17 +36,18 @@ const LINE_SPLIT_RE = /\r?\n/;
 export const MAX_REINDEX_PATHS = 256;
 
 /**
- * Parse newline-delimited paths read from stdin, trimming whitespace,
- * stripping a leading UTF-8 BOM if present, and ignoring blank lines.
+ * Parse newline-delimited paths read from stdin, stripping a leading UTF-8 BOM
+ * and CRLF `\r` endings, ignoring empty or whitespace-only lines, and
+ * preserving intentional leading/trailing spaces in filenames.
  */
 export function parsePathsFromStdin(raw: string): string[] {
   const text = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
   const paths: string[] = [];
   for (const line of text.split(LINE_SPLIT_RE)) {
-    const trimmed = line.trim();
-    if (trimmed.length > 0) {
-      paths.push(trimmed);
+    if (line.trim().length === 0) {
+      continue;
     }
+    paths.push(line);
   }
   return paths;
 }

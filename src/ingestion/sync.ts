@@ -99,6 +99,13 @@ const DEFAULT_CONCURRENCY = 1;
 export const TX_BATCH_SIZE = 250;
 
 /**
+ * Soft cap on estimated in-memory bytes of prepared artifacts and chunks held
+ * across pending `persist` closures before flushing a transaction batch.
+ * Prevents batches of multi-MB documents from accumulating toward `maxMemoryMb`.
+ */
+export const TX_BATCH_MAX_BYTES = 16 * 1024 * 1024;
+
+/**
  * Minimum age (in ms) between a file's mtime and both the document's
  * indexed timestamp and current wall clock before trusting (mtime, size)
  * without re-reading and hashing file bytes.
@@ -135,11 +142,21 @@ interface ProcessFileContext {
     sourceMtime: string;
     sourceCtime: string;
   };
+  /**
+   * Whether the `(mtime, size)` fast-path may skip reading bytes.
+   * Enabled for full-collection scans (`syncCollection`); disabled for targeted
+   * `syncPaths` so explicit path reindex / watcher events stay content-hash authoritative.
+   */
+  allowStatFastPath?: boolean;
 }
 
 type PreparedFileSync =
   | { kind: "done"; result: FileSyncResult }
-  | { kind: "write"; persist: () => Promise<FileSyncResult> }
+  | {
+      kind: "write";
+      persist: () => Promise<FileSyncResult>;
+      estimatedBytes?: number;
+    }
   | { kind: "record-container"; run: () => Promise<FileSyncResult> };
 
 type PreparedPathOp =
@@ -163,6 +180,7 @@ type PreparedPathOp =
       kind: "write";
       relPath: string;
       persist: () => Promise<FileSyncResult>;
+      estimatedBytes: number;
     }
   | {
       kind: "record-container-done";
@@ -236,6 +254,7 @@ export function canSkipByStatFastPath(input: {
   existing: DocumentRow | null;
   sourceSize: number;
   sourceMtime: string;
+  sourceCtime?: string;
   contentTypeRulesFingerprint: string;
   hasActivePriorRecords: boolean;
   availabilityMode: "any" | "local";
@@ -245,6 +264,7 @@ export function canSkipByStatFastPath(input: {
     existing,
     sourceSize,
     sourceMtime,
+    sourceCtime,
     contentTypeRulesFingerprint,
     hasActivePriorRecords,
     availabilityMode,
@@ -272,6 +292,16 @@ export function canSkipByStatFastPath(input: {
     existing.sourceSize !== sourceSize ||
     !existing.sourceMtime ||
     existing.sourceMtime !== sourceMtime
+  ) {
+    return false;
+  }
+
+  // Catch atomic-rename replacements that preserve mtime and size when
+  // creation/change time (sourceCtime) is stored on the existing row.
+  if (
+    existing.sourceCtime &&
+    sourceCtime &&
+    existing.sourceCtime !== sourceCtime
   ) {
     return false;
   }
@@ -510,6 +540,7 @@ const preserveDocumentWithError = (
   ingestVersion: existing.ingestVersion ?? undefined,
   contentTypeRulesFingerprint:
     existing.contentTypeRulesFingerprint ?? undefined,
+  indexedAt: existing.indexedAt ?? undefined,
   changeJournal: false,
 });
 
@@ -815,6 +846,7 @@ export class SyncService {
       //    record containers keep streaming reads (4 KiB prefix slice + stream),
       //    while regular files perform a single full read and slice views from it.
       const availabilityMode = resolveSourceAvailability(collection, options);
+      let readStartedAt = new Date().toISOString();
       let guardedBytes: Uint8Array | undefined;
       if (availabilityMode === "local") {
         const sourceRead = await this.sourceReaderFactory("local").readAll(
@@ -897,10 +929,12 @@ export class SyncService {
 
       let preloadedPriorRecords = context?.preloaded?.priorRecordDocuments;
       if (
+        context?.allowStatFastPath !== false &&
         canSkipByStatFastPath({
           existing: resolvedExisting,
           sourceSize,
           sourceMtime,
+          sourceCtime,
           contentTypeRulesFingerprint,
           hasActivePriorRecords: false,
           availabilityMode,
@@ -924,6 +958,11 @@ export class SyncService {
         }
       }
 
+      if (guardedBytes === undefined) {
+        // Capture pre-read wall clock so batch commit latency cannot inflate
+        // `indexed_at - source_mtime` past the racily-clean safety margin.
+        readStartedAt = new Date().toISOString();
+      }
       const bytes = guardedBytes ?? (await Bun.file(entry.absPath).bytes());
       const generatedPrefix = bytes.subarray(0, 4096);
       if (isCompiledContextContent(generatedPrefix)) {
@@ -1036,6 +1075,7 @@ export class SyncService {
             lastErrorMessage: failure.message,
             ingestVersion: INGEST_VERSION,
             contentTypeRulesFingerprint,
+            indexedAt: readStartedAt,
             changeJournal: structureDelta ? { structureDelta } : false,
             // mirrorHash intentionally omitted (will be null)
           });
@@ -1160,6 +1200,7 @@ export class SyncService {
           lastErrorCode: undefined,
           lastErrorMessage: undefined,
           ingestVersion: INGEST_VERSION,
+          indexedAt: readStartedAt,
           changeJournal: { structureDelta },
         });
 
@@ -1250,8 +1291,16 @@ export class SyncService {
         };
       };
 
+      let chunkChars = 0;
+      for (const chunk of chunkInputs) {
+        chunkChars += chunk.text.length;
+      }
+      // UTF-16 JS strings hold ~2 bytes per code unit for both mirror and chunks.
+      const estimatedBytes = (artifact.markdown.length + chunkChars) * 2;
+
       return {
         kind: "write",
+        estimatedBytes,
         persist: async () => {
           try {
             if (!store.withTransaction) {
@@ -1824,6 +1873,10 @@ export class SyncService {
             sourceMtime,
             sourceCtime,
           },
+          // Targeted path sync (including watcher & explicit CLI reindex) stays
+          // content-hash authoritative so retargeted symlinks and same-size
+          // backdated replacements are always verified.
+          allowStatFastPath: false,
         }
       );
       if (preparedFile.kind === "done") {
@@ -1873,7 +1926,12 @@ export class SyncService {
         return { kind: "record-container-done", relPath, result };
       }
 
-      return { kind: "write", relPath, persist: preparedFile.persist };
+      return {
+        kind: "write",
+        relPath,
+        persist: preparedFile.persist,
+        estimatedBytes: preparedFile.estimatedBytes ?? 0,
+      };
     };
 
     type BatchPathOutcome = {
@@ -1886,26 +1944,29 @@ export class SyncService {
     const needsProjection = (status: FileSyncResult["status"]): boolean =>
       status !== "unchanged" && status !== "error" && status !== "skipped";
 
-    // Prepare each batch outside SQLite write transactions, then commit all
-    // pending writes in one transaction (matching syncCollection's batching).
-    // Split batches on duplicate relPaths so repeated paths see prior writes.
+    // Prepare each batch outside SQLite write transactions, flushing when the
+    // batch reaches TX_BATCH_SIZE, TX_BATCH_MAX_BYTES of pending prepared data,
+    // or a duplicate relPath (so repeated paths see prior writes).
     let cursor = 0;
     while (cursor < relPaths.length) {
-      const batch: string[] = [];
+      const preparedOps: PreparedPathOp[] = [];
       const batchSeen = new Set<string>();
-      while (cursor < relPaths.length && batch.length < TX_BATCH_SIZE) {
+      let pendingBytes = 0;
+      while (cursor < relPaths.length && preparedOps.length < TX_BATCH_SIZE) {
         const relPath = relPaths[cursor];
         if (relPath === undefined || batchSeen.has(relPath)) {
           break;
         }
         batchSeen.add(relPath);
-        batch.push(relPath);
         cursor += 1;
-      }
-
-      const preparedOps: PreparedPathOp[] = [];
-      for (const relPath of batch) {
-        preparedOps.push(await prepareOnePath(relPath));
+        const op = await prepareOnePath(relPath);
+        preparedOps.push(op);
+        if (op.kind === "write") {
+          pendingBytes += op.estimatedBytes;
+          if (pendingBytes >= TX_BATCH_MAX_BYTES) {
+            break;
+          }
+        }
       }
 
       let hasWrites = false;
@@ -2561,38 +2622,66 @@ export class SyncService {
     );
     const semaphore = concurrency > 1 ? new Semaphore(concurrency) : undefined;
 
-    for (let i = 0; i < entries.length; i += TX_BATCH_SIZE) {
-      const batch = entries.slice(i, i + TX_BATCH_SIZE);
-      for (const entry of batch) {
-        seenPaths.add(entry.relPath);
+    const prepareBatchEntry = async (
+      entry: WalkEntry
+    ): Promise<PreparedFileSync> => {
+      const item = await this.prepareFileForSync(
+        collection,
+        entry,
+        store,
+        syncOptions,
+        buildContext(entry)
+      );
+      if (item.kind === "record-container") {
+        return { kind: "done", result: await item.run() };
       }
+      return item;
+    };
+
+    let entryCursor = 0;
+    while (entryCursor < entries.length) {
+      const batch: WalkEntry[] = [];
+      let preparedBatch: PreparedFileSync[];
 
       // Prepare batch outside any SQLite write transaction (sequentially or
-      // with bounded concurrency), preserving deterministic `batch` order.
-      // Record containers run their own streaming + single transaction outside
-      // the batch BEGIN IMMEDIATE so they never hold a write lock while parsing.
-      const prepareBatchEntry = async (
-        entry: WalkEntry
-      ): Promise<PreparedFileSync> => {
-        const item = await this.prepareFileForSync(
-          collection,
-          entry,
-          store,
-          syncOptions,
-          buildContext(entry)
-        );
-        if (item.kind === "record-container") {
-          return { kind: "done", result: await item.run() };
-        }
-        return item;
-      };
-      let preparedBatch: PreparedFileSync[];
+      // with bounded concurrency), preserving deterministic `batch` order and
+      // bounding pending prepared bytes by TX_BATCH_MAX_BYTES so multi-MB files
+      // flush and release memory before preparing subsequent entries.
       if (!semaphore) {
         preparedBatch = [];
-        for (const entry of batch) {
-          preparedBatch.push(await prepareBatchEntry(entry));
+        let pendingBytes = 0;
+        while (entryCursor < entries.length && batch.length < TX_BATCH_SIZE) {
+          const entry = entries[entryCursor];
+          if (!entry) break;
+          entryCursor += 1;
+          seenPaths.add(entry.relPath);
+          batch.push(entry);
+          const item = await prepareBatchEntry(entry);
+          preparedBatch.push(item);
+          if (item.kind === "write") {
+            pendingBytes += item.estimatedBytes ?? 0;
+            if (pendingBytes >= TX_BATCH_MAX_BYTES) {
+              break;
+            }
+          }
         }
       } else {
+        let batchSourceBytes = 0;
+        const maxSourceBytes = TX_BATCH_MAX_BYTES / 2;
+        while (entryCursor < entries.length && batch.length < TX_BATCH_SIZE) {
+          const entry = entries[entryCursor];
+          if (!entry) break;
+          if (
+            batch.length > 0 &&
+            batchSourceBytes + entry.size > maxSourceBytes
+          ) {
+            break;
+          }
+          entryCursor += 1;
+          seenPaths.add(entry.relPath);
+          batch.push(entry);
+          batchSourceBytes += entry.size;
+        }
         preparedBatch = await Promise.all(
           batch.map(async (entry) => {
             await semaphore.acquire();

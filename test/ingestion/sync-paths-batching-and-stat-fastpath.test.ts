@@ -5,7 +5,14 @@
 
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 // node:fs/promises, node:os, and node:path manage isolated temp directories and file timestamps.
-import { mkdir, mkdtemp, unlink, utimes } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  stat,
+  symlink,
+  unlink,
+  utimes,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -23,6 +30,7 @@ import {
   parseTimestampMs,
   STAT_FASTPATH_RACY_MARGIN_MS,
   SyncService,
+  TX_BATCH_MAX_BYTES,
   TX_BATCH_SIZE,
 } from "../../src/ingestion/sync";
 import { SqliteAdapter } from "../../src/store/sqlite/adapter";
@@ -143,6 +151,39 @@ describe("batched syncPaths SQLite transactions", () => {
       expect(unchanged.filesAdded).toBe(0);
       // Only prepareChunking tx runs.
       expect(tx.count()).toBe(1);
+    } finally {
+      await store.close();
+    }
+  });
+
+  test("flushes syncPaths batches early when pending prepared bytes reach TX_BATCH_MAX_BYTES", async () => {
+    const { colDir, store, collection } = await setupStore(
+      "gno-syncpaths-byte-cap-"
+    );
+    const tx = instrumentTopLevelTx(store);
+    const sync = new SyncService();
+
+    try {
+      // Each file is ~1.5 MiB (~6+ MiB UTF-16 across mirror + chunks), so 6 files
+      // (~36+ MiB) must flush across multiple transactions well below TX_BATCH_SIZE.
+      const line = `${"a".repeat(99)}\n`;
+      const bigBody = `# Big\n\n${line.repeat(15_000)}`;
+      const relPaths: string[] = [];
+      for (let i = 0; i < 6; i += 1) {
+        const rel = `big-${i}.md`;
+        relPaths.push(rel);
+        await Bun.write(join(colDir, rel), `# Big ${i}\n\n${bigBody}`);
+      }
+
+      tx.reset();
+      const res = await sync.syncPaths(collection, store, relPaths, {
+        projectTypedEdges: false,
+      });
+      expect(res.filesAdded).toBe(6);
+      expect(res.filesErrored).toBe(0);
+      // 1 prepareChunking tx + >1 batch commit tx due to TX_BATCH_MAX_BYTES.
+      expect(TX_BATCH_MAX_BYTES).toBeGreaterThan(0);
+      expect(tx.count()).toBeGreaterThan(2);
     } finally {
       await store.close();
     }
@@ -350,14 +391,32 @@ describe("safe (mtime, size) stat fast-path", () => {
         nowMs: baseMs + STAT_FASTPATH_RACY_MARGIN_MS - 1,
       })
     ).toBe(false);
+
+    // Mismatched sourceCtime (e.g. atomic rename replacement with preserved mtime) -> must NOT skip.
+    expect(
+      canSkipByStatFastPath({
+        existing: {
+          ...doc,
+          sourceCtime: "2026-12-14T11:00:00.000Z",
+          contentTypeRulesFingerprint: "fp-1",
+        },
+        sourceSize: 42,
+        sourceMtime: mtimeIso,
+        sourceCtime: "2026-12-14T11:05:00.000Z",
+        contentTypeRulesFingerprint: "fp-1",
+        hasActivePriorRecords: false,
+        availabilityMode: "any",
+        nowMs: baseMs + 60_000,
+      })
+    ).toBe(false);
   });
 
-  test("unchanged file with safely older mtime skips reading file bytes in both syncCollection and syncPaths", async () => {
+  test("unchanged file with safely older mtime skips reading bytes in syncCollection, while targeted syncPaths stays content-hash authoritative", async () => {
     const { colDir, store, collection } = await setupStore(
       "gno-stat-fastpath-skip-"
     );
     const abs = join(colDir, "stable.md");
-    await Bun.write(abs, "# Stable\n\nUnchanged content.\n");
+    await Bun.write(abs, "# Stable A\n\nBody 1111.\n");
     const past = new Date(Date.now() - 60_000);
     await utimes(abs, past, past);
 
@@ -376,6 +435,7 @@ describe("safe (mtime, size) stat fast-path", () => {
         expect(second.filesUnchanged).toBe(1);
         expect(fileSpy).not.toHaveBeenCalled();
 
+        // Targeted syncPaths always hashes bytes even when mtime + size match.
         const targeted = await sync.syncPaths(
           collection,
           store,
@@ -383,9 +443,59 @@ describe("safe (mtime, size) stat fast-path", () => {
           { projectTypedEdges: false }
         );
         expect(targeted.filesUnchanged).toBe(1);
-        expect(fileSpy).not.toHaveBeenCalled();
+        expect(fileSpy).toHaveBeenCalled();
       } finally {
         fileSpy.mockRestore();
+      }
+
+      // Same-size replacement with preserved older mtime is caught by targeted syncPaths.
+      const beforeDoc = await store.getDocument("docs", "stable.md");
+      expect(beforeDoc.ok && beforeDoc.value).toBeTruthy();
+      await Bun.write(abs, "# Stable B\n\nBody 2222.\n");
+      await utimes(abs, past, past);
+      const afterStat = await stat(abs);
+      if (beforeDoc.ok && beforeDoc.value) {
+        expect(afterStat.size).toBe(beforeDoc.value.sourceSize);
+        expect(afterStat.mtime.toISOString()).toBe(beforeDoc.value.sourceMtime);
+      }
+
+      const reindexed = await sync.syncPaths(collection, store, ["stable.md"], {
+        projectTypedEdges: false,
+      });
+      expect(reindexed.filesUpdated).toBe(1);
+      const updatedDoc = await store.getDocument("docs", "stable.md");
+      expect(updatedDoc.ok && updatedDoc.value?.title).toBe("Stable B");
+
+      // On POSIX, targeted syncPaths also catches a symlink retargeted to a same-size older file.
+      if (process.platform !== "win32") {
+        const targetA = join(colDir, "target-a.md");
+        const targetB = join(colDir, "target-b.md");
+        const linkPath = join(colDir, "alias.md");
+        await Bun.write(targetA, "# Target 1\n\nSame len.\n");
+        await Bun.write(targetB, "# Target 2\n\nSame len.\n");
+        await utimes(targetA, past, past);
+        await utimes(targetB, past, past);
+        await symlink(targetA, linkPath);
+
+        expect(
+          (
+            await sync.syncPaths(collection, store, ["alias.md"], {
+              projectTypedEdges: false,
+            })
+          ).filesAdded
+        ).toBe(1);
+
+        await unlink(linkPath);
+        await symlink(targetB, linkPath);
+        const retargeted = await sync.syncPaths(
+          collection,
+          store,
+          ["alias.md"],
+          { projectTypedEdges: false }
+        );
+        expect(retargeted.filesUpdated).toBe(1);
+        const aliasDoc = await store.getDocument("docs", "alias.md");
+        expect(aliasDoc.ok && aliasDoc.value?.title).toBe("Target 2");
       }
     } finally {
       await store.close();
@@ -442,7 +552,59 @@ describe("safe (mtime, size) stat fast-path", () => {
     );
     const abs = join(colDir, "racy.md");
     await Bun.write(abs, "# Title A\n\nBody 1111.\n");
-    const origMtime = new Date((await Bun.file(abs).stat()).mtimeMs);
+    const origMtime = new Date((await stat(abs)).mtimeMs);
+
+    const sync = new SyncService();
+    try {
+      expect(
+        (
+          await sync.syncCollection(collection, store, {
+            projectTypedEdges: false,
+          })
+        ).filesAdded
+      ).toBe(1);
+      const before = await store.getDocument("docs", "racy.md");
+      expect(before.ok && before.value).toBeTruthy();
+
+      // Overwrite with exact same byte length and restore exact same mtime (simulating same-tick write).
+      await Bun.write(abs, "# Title B\n\nBody 2222.\n");
+      await utimes(abs, origMtime, origMtime);
+      const afterStat = await stat(abs);
+      if (before.ok && before.value) {
+        expect(afterStat.size).toBe(before.value.sourceSize);
+        expect(afterStat.mtime.toISOString()).toBe(before.value.sourceMtime);
+      }
+
+      const res = await sync.syncCollection(collection, store, {
+        projectTypedEdges: false,
+      });
+      expect(res.filesUpdated).toBe(1);
+      const doc = await store.getDocument("docs", "racy.md");
+      expect(doc.ok && doc.value?.title).toBe("Title B");
+    } finally {
+      await store.close();
+    }
+  });
+
+  test("batch commit delay does not inflate indexed_at past the racily-clean margin", async () => {
+    const { colDir, store, collection } = await setupStore(
+      "gno-stat-fastpath-batch-delay-"
+    );
+    const abs = join(colDir, "delayed.md");
+    await Bun.write(abs, "# Delayed A\n\nBody 1111.\n");
+    const origMtime = new Date((await stat(abs)).mtimeMs);
+
+    // Delay SQLite upsertDocument beyond STAT_FASTPATH_RACY_MARGIN_MS to simulate
+    // a large batch taking >2s to prepare before committing to SQLite.
+    const origUpsert = store.upsertDocument.bind(store);
+    let delayedOnce = false;
+    store.upsertDocument = async (input) => {
+      if (!delayedOnce && input.relPath === "delayed.md") {
+        delayedOnce = true;
+        await Bun.sleep(STAT_FASTPATH_RACY_MARGIN_MS + 150);
+      }
+      return origUpsert(input);
+    };
 
     const sync = new SyncService();
     try {
@@ -454,16 +616,37 @@ describe("safe (mtime, size) stat fast-path", () => {
         ).filesAdded
       ).toBe(1);
 
-      // Overwrite with exact same byte length and restore exact same mtime (simulating same-tick write).
-      await Bun.write(abs, "# Title B\n\nBody 2222.\n");
-      await utimes(abs, origMtime, origMtime);
+      const stored = await store.getDocument("docs", "delayed.md");
+      expect(stored.ok && stored.value).toBeTruthy();
+      if (stored.ok && stored.value) {
+        // indexed_at must reflect pre-read time (<2s after source_mtime), NOT the delayed commit time.
+        const mtimeMs = parseTimestampMs(stored.value.sourceMtime);
+        const indexedMs = parseTimestampMs(stored.value.indexedAt);
+        expect(mtimeMs).not.toBeNull();
+        expect(indexedMs).not.toBeNull();
+        if (mtimeMs !== null && indexedMs !== null) {
+          expect(indexedMs - mtimeMs).toBeLessThan(
+            STAT_FASTPATH_RACY_MARGIN_MS
+          );
+        }
+      }
 
-      const res = await sync.syncCollection(collection, store, {
+      // Same-tick overwrite with identical size & mtime must still be detected even
+      // though now is already >2s after origMtime.
+      await Bun.write(abs, "# Delayed B\n\nBody 2222.\n");
+      await utimes(abs, origMtime, origMtime);
+      const afterStat = await stat(abs);
+      if (stored.ok && stored.value) {
+        expect(afterStat.size).toBe(stored.value.sourceSize);
+        expect(afterStat.mtime.toISOString()).toBe(stored.value.sourceMtime);
+      }
+
+      const second = await sync.syncCollection(collection, store, {
         projectTypedEdges: false,
       });
-      expect(res.filesUpdated).toBe(1);
-      const doc = await store.getDocument("docs", "racy.md");
-      expect(doc.ok && doc.value?.title).toBe("Title B");
+      expect(second.filesUpdated).toBe(1);
+      const updated = await store.getDocument("docs", "delayed.md");
+      expect(updated.ok && updated.value?.title).toBe("Delayed B");
     } finally {
       await store.close();
     }

@@ -2125,7 +2125,7 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
           content_type_rules_fingerprint,
           active, indexed_at, last_error_code, last_error_message, last_error_at,
           ingest_version, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, datetime('now'), ?, ?, ?, ?, datetime('now'))
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, COALESCE(?, datetime('now')), ?, ?, ?, ?, datetime('now'))
         ON CONFLICT(collection, rel_path) DO UPDATE SET
           source_hash = excluded.source_hash,
           source_mime = excluded.source_mime,
@@ -2156,7 +2156,7 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
           record_adapter_fingerprint = excluded.record_adapter_fingerprint,
           content_type_rules_fingerprint = excluded.content_type_rules_fingerprint,
           active = 1,
-          indexed_at = datetime('now'),
+          indexed_at = excluded.indexed_at,
           last_error_code = excluded.last_error_code,
           last_error_message = excluded.last_error_message,
           last_error_at = excluded.last_error_at,
@@ -2198,6 +2198,7 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
             doc.recordAnchors ? JSON.stringify(doc.recordAnchors) : null,
             doc.recordAdapterFingerprint ?? null,
             doc.contentTypeRulesFingerprint ?? null,
+            doc.indexedAt ?? null,
             doc.lastErrorCode ?? null,
             doc.lastErrorMessage ?? null,
             doc.lastErrorCode ? new Date().toISOString() : null,
