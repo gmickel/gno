@@ -214,12 +214,6 @@ export interface SyncOptions {
    * Wins over collection config when set. Distinct from egress policy.
    */
   sourceAvailability?: "any" | "local";
-  /**
-   * Opt out of the `(mtime, size)` stat fast-path and always read + SHA-256
-   * hash every file. Used by watcher full-generation reconciliation where
-   * content-hash authority must catch same-length edits with restored mtimes.
-   */
-  skipStatFastPath?: boolean;
 }
 
 /** A file whose conversion is taking longer than the notice threshold. */

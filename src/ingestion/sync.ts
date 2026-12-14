@@ -105,20 +105,6 @@ export const TX_BATCH_SIZE = 250;
  */
 export const TX_BATCH_MAX_BYTES = 16 * 1024 * 1024;
 
-/**
- * Minimum age (in ms) between a file's mtime and both the document's
- * indexed timestamp and current wall clock before trusting (mtime, size)
- * without re-reading and hashing file bytes.
- *
- * Guards against "racily-clean" same-tick overwrites on coarse-granularity
- * filesystems (1s mtime / 2s FAT / coarse kernel timer ticks) as well as
- * SQLite's 1-second `datetime('now')` floor truncation.
- */
-export const STAT_FASTPATH_RACY_MARGIN_MS = 2_000;
-
-const SQLITE_UTC_DATETIME_RE =
-  /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/;
-
 /** Max concurrency to prevent resource exhaustion */
 const MAX_CONCURRENCY = 16;
 
@@ -142,12 +128,6 @@ interface ProcessFileContext {
     sourceMtime: string;
     sourceCtime: string;
   };
-  /**
-   * Whether the `(mtime, size)` fast-path may skip reading bytes.
-   * Enabled for full-collection scans (`syncCollection`); disabled for targeted
-   * `syncPaths` so explicit path reindex / watcher events stay content-hash authoritative.
-   */
-  allowStatFastPath?: boolean;
 }
 
 type PreparedFileSync =
@@ -218,107 +198,6 @@ const NON_RETRYABLE_CONVERSION_ERROR_CODES = new Set([
 ]);
 
 /**
- * Parse an ISO-8601 or SQLite UTC `datetime('now')` string into UTC epoch ms.
- * SQLite stores `YYYY-MM-DD HH:MM:SS` in UTC without a timezone suffix; JS
- * `Date.parse` would treat that form as local time unless normalized to `...Z`.
- */
-export function parseTimestampMs(
-  value: string | null | undefined
-): number | null {
-  if (!value) return null;
-  const normalized = SQLITE_UTC_DATETIME_RE.test(value)
-    ? `${value.replace(" ", "T")}Z`
-    : value;
-  const ms = Date.parse(normalized);
-  return Number.isFinite(ms) ? ms : null;
-}
-
-function contentTypeRulesMatch(
-  existing: DocumentRow,
-  contentTypeRulesFingerprint: string
-): boolean {
-  const hasLegacyEmptyRulesFingerprint =
-    existing.contentTypeRulesFingerprint === null &&
-    contentTypeRulesFingerprint === EMPTY_CONTENT_TYPE_RULES_FINGERPRINT;
-  return (
-    existing.contentTypeRulesFingerprint === contentTypeRulesFingerprint ||
-    hasLegacyEmptyRulesFingerprint
-  );
-}
-
-/**
- * Determine whether an existing indexed document can safely skip reading and
- * SHA-256 hashing its source bytes based on matching `(mtime, size)` stat metadata.
- */
-export function canSkipByStatFastPath(input: {
-  existing: DocumentRow | null;
-  sourceSize: number;
-  sourceMtime: string;
-  sourceCtime?: string;
-  contentTypeRulesFingerprint: string;
-  hasActivePriorRecords: boolean;
-  availabilityMode: "any" | "local";
-  nowMs?: number;
-}): boolean {
-  const {
-    existing,
-    sourceSize,
-    sourceMtime,
-    sourceCtime,
-    contentTypeRulesFingerprint,
-    hasActivePriorRecords,
-    availabilityMode,
-  } = input;
-
-  // Local availability mode must perform its guarded content-boundary read
-  // (e.g. cloud placeholders retain logical stat size and mtime on disk).
-  if (availabilityMode === "local") return false;
-
-  if (!existing || !existing.active) return false;
-  if (!existing.mirrorHash || existing.lastErrorCode) return false;
-  if (hasActivePriorRecords) return false;
-  if (
-    existing.ingestVersion === null ||
-    existing.ingestVersion < INGEST_VERSION
-  ) {
-    return false;
-  }
-  if (!contentTypeRulesMatch(existing, contentTypeRulesFingerprint)) {
-    return false;
-  }
-
-  if (
-    typeof existing.sourceSize !== "number" ||
-    existing.sourceSize !== sourceSize ||
-    !existing.sourceMtime ||
-    existing.sourceMtime !== sourceMtime
-  ) {
-    return false;
-  }
-
-  // Catch atomic-rename replacements that preserve mtime and size when
-  // creation/change time (sourceCtime) is stored on the existing row.
-  if (
-    existing.sourceCtime &&
-    sourceCtime &&
-    existing.sourceCtime !== sourceCtime
-  ) {
-    return false;
-  }
-
-  const sourceMtimeMs = parseTimestampMs(sourceMtime);
-  const indexedAtMs = parseTimestampMs(
-    existing.indexedAt ?? existing.updatedAt
-  );
-  const nowMs = input.nowMs ?? Date.now();
-  if (sourceMtimeMs === null || indexedAtMs === null) return false;
-  if (indexedAtMs - sourceMtimeMs < STAT_FASTPATH_RACY_MARGIN_MS) return false;
-  if (nowMs - sourceMtimeMs < STAT_FASTPATH_RACY_MARGIN_MS) return false;
-
-  return true;
-}
-
-/**
  * Decide whether to process a file or skip it.
  * Handles repair cases where sourceHash matches but content is incomplete.
  * Also triggers re-processing for documents with outdated ingest version.
@@ -377,7 +256,13 @@ function decideAction(
     return { kind: "repair", reason: "ingest version outdated" };
   }
 
-  if (!contentTypeRulesMatch(existing, contentTypeRulesFingerprint)) {
+  const hasLegacyEmptyRulesFingerprint =
+    existing.contentTypeRulesFingerprint === null &&
+    contentTypeRulesFingerprint === EMPTY_CONTENT_TYPE_RULES_FINGERPRINT;
+  if (
+    existing.contentTypeRulesFingerprint !== contentTypeRulesFingerprint &&
+    !hasLegacyEmptyRulesFingerprint
+  ) {
     return { kind: "repair", reason: "content type rules changed" };
   }
 
@@ -540,7 +425,6 @@ const preserveDocumentWithError = (
   ingestVersion: existing.ingestVersion ?? undefined,
   contentTypeRulesFingerprint:
     existing.contentTypeRulesFingerprint ?? undefined,
-  indexedAt: existing.indexedAt ?? undefined,
   changeJournal: false,
 });
 
@@ -815,7 +699,6 @@ export class SyncService {
       //    record containers keep streaming reads (4 KiB prefix slice + stream),
       //    while regular files perform a single full read and slice views from it.
       const availabilityMode = resolveSourceAvailability(collection, options);
-      let readStartedAt = new Date().toISOString();
       let guardedBytes: Uint8Array | undefined;
       if (availabilityMode === "local") {
         const sourceRead = await this.sourceReaderFactory("local").readAll(
@@ -883,56 +766,6 @@ export class SyncService {
         };
       }
 
-      // Resolve existing doc before reading bytes so unchanged files can take
-      // the safe (mtime, size) fast-path without reading or hashing file data.
-      let resolvedExisting: DocumentRow | null;
-      if (context?.preloaded !== undefined) {
-        resolvedExisting = context.preloaded.existing;
-      } else {
-        const existingResult = await store.getDocument(
-          collection.name,
-          entry.relPath
-        );
-        resolvedExisting = existingResult.ok ? existingResult.value : null;
-      }
-
-      let preloadedPriorRecords = context?.preloaded?.priorRecordDocuments;
-      if (
-        context?.allowStatFastPath !== false &&
-        options.skipStatFastPath !== true &&
-        canSkipByStatFastPath({
-          existing: resolvedExisting,
-          sourceSize,
-          sourceMtime,
-          sourceCtime,
-          contentTypeRulesFingerprint,
-          hasActivePriorRecords: false,
-          availabilityMode,
-        })
-      ) {
-        if (preloadedPriorRecords === undefined) {
-          preloadedPriorRecords = mustOk(
-            await store.listRecordDocuments(collection.name, entry.relPath),
-            "listRecordDocuments",
-            { collection: collection.name, relPath: entry.relPath }
-          );
-        }
-        const hasActivePriorRecords = preloadedPriorRecords.some(
-          (document) => document.active
-        );
-        if (!hasActivePriorRecords) {
-          return {
-            kind: "done",
-            result: { relPath: entry.relPath, status: "unchanged" },
-          };
-        }
-      }
-
-      if (guardedBytes === undefined) {
-        // Capture pre-read wall clock so batch commit latency cannot inflate
-        // `indexed_at - source_mtime` past the racily-clean safety margin.
-        readStartedAt = new Date().toISOString();
-      }
       const bytes = guardedBytes ?? (await Bun.file(entry.absPath).bytes());
       const generatedPrefix = bytes.subarray(0, 4096);
       if (isCompiledContextContent(generatedPrefix)) {
@@ -943,7 +776,7 @@ export class SyncService {
       const mime = this.mimeDetector.detect(entry.relPath, sniffBytes);
 
       const priorRecordDocuments =
-        preloadedPriorRecords ??
+        context?.preloaded?.priorRecordDocuments ??
         mustOk(
           await store.listRecordDocuments(collection.name, entry.relPath),
           "listRecordDocuments",
@@ -956,6 +789,16 @@ export class SyncService {
       const sourceHash = hasher.digest("hex");
 
       // 4. Check existing doc for skip/repair decision
+      let resolvedExisting: DocumentRow | null;
+      if (context?.preloaded !== undefined) {
+        resolvedExisting = context.preloaded.existing;
+      } else {
+        const existingResult = await store.getDocument(
+          collection.name,
+          entry.relPath
+        );
+        resolvedExisting = existingResult.ok ? existingResult.value : null;
+      }
       const decision = decideAction(
         resolvedExisting,
         sourceHash,
@@ -1045,7 +888,6 @@ export class SyncService {
             lastErrorMessage: failure.message,
             ingestVersion: INGEST_VERSION,
             contentTypeRulesFingerprint,
-            indexedAt: readStartedAt,
             changeJournal: structureDelta ? { structureDelta } : false,
             // mirrorHash intentionally omitted (will be null)
           });
@@ -1170,7 +1012,6 @@ export class SyncService {
           lastErrorCode: undefined,
           lastErrorMessage: undefined,
           ingestVersion: INGEST_VERSION,
-          indexedAt: readStartedAt,
           changeJournal: { structureDelta },
         });
 
@@ -1843,10 +1684,6 @@ export class SyncService {
             sourceMtime,
             sourceCtime,
           },
-          // Targeted path sync (including watcher & explicit CLI reindex) stays
-          // content-hash authoritative so retargeted symlinks and same-size
-          // backdated replacements are always verified.
-          allowStatFastPath: false,
         }
       );
       if (preparedFile.kind === "done") {
@@ -2697,12 +2534,13 @@ export class SyncService {
       if (store.withTransaction) {
         const txResult = await store.withTransaction(commitBatch);
         if (!txResult.ok) {
-          errors.push({
-            relPath: "(transaction batch)",
-            code: txResult.error.code,
-            message: txResult.error.message,
-          });
-          break; // Abort on transaction failure
+          // Abort before the missing-file inactivation pass: later batches
+          // have not entered `seenPaths`, so continuing would falsely mark
+          // still-present files inactive and hide the commit failure.
+          throw new Error(
+            `Store transaction failed (${txResult.error.code}): ${txResult.error.message}`,
+            { cause: txResult.error }
+          );
         }
         for (let idx = 0; idx < batch.length; idx += 1) {
           const entry = batch[idx];
