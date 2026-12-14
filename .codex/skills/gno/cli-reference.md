@@ -149,18 +149,30 @@ gno update [--git-pull]
 
 ### gno index
 
-Full index (update + embed).
+Update and embed one collection, or all collections if you omit the name.
 
 ```bash
-gno index [options]
+gno index [collection] [options]
+gno index notes --path a.md sub/b.md
+printf 'a.md\nsub/b.md\n' | gno index notes --paths-stdin --no-embed
 ```
 
-| Option                | Description                |
-| --------------------- | -------------------------- |
-| `--collection <name>` | Scope to single collection |
-| `--no-embed`          | Skip embedding             |
-| `--models-pull`       | Download models if missing |
-| `--git-pull`          | Git pull before indexing   |
+| Option             | Description                                                |
+| ------------------ | ---------------------------------------------------------- |
+| `--path <path...>` | Reindex only the listed files (up to 256 paths)            |
+| `--paths-stdin`    | Read one path per line from stdin without the 256-path cap |
+| `--no-embed`       | Skip embedding                                             |
+| `--models-pull`    | Download models if missing                                 |
+| `--git-pull`       | Git pull before indexing                                   |
+
+Both path options require a collection and cannot be used with `--git-pull`.
+List at least one file, relative to the collection root or absolute within it.
+GNO rejects directories and paths outside the collection. It skips the
+collection's update command and marks missing files on the list as inactive.
+
+`--paths-stdin` ignores blank and whitespace-only lines and preserves spaces
+in filenames. Combine it with `--path` to merge and deduplicate both lists
+without the 256-path limit.
 
 ### gno convert
 
