@@ -8,7 +8,9 @@ import type { Collection } from "../../src/config/types";
 
 import {
   MAX_REINDEX_PATHS,
+  parsePathsFromStdin,
   resolveReindexPaths,
+  resolveReindexScope,
 } from "../../src/core/reindex-paths";
 import { safeRm } from "../helpers/cleanup";
 
@@ -79,4 +81,35 @@ test("more than MAX_REINDEX_PATHS paths are rejected before any is resolved", as
   expect(
     await resolveReindexPaths(collection, paths.slice(0, MAX_REINDEX_PATHS))
   ).toHaveLength(MAX_REINDEX_PATHS);
+});
+
+test("maxPaths: null allows large path batches and deduplicates while still enforcing safety rules", async () => {
+  const paths = Array.from({ length: 600 }, (_, i) => `doc-${i}.md`);
+  // Include duplicates to verify deduplication preserves order.
+  const withDupes = [...paths, "doc-0.md", "./doc-1.md"];
+  const resolved = await resolveReindexScope(collection, withDupes, {
+    maxPaths: null,
+  });
+  expect(resolved).toHaveLength(600);
+  expect(resolved?.[0]).toBe("doc-0.md");
+  expect(resolved?.[599]).toBe("doc-599.md");
+
+  const excludedErr = await resolveReindexScope(
+    collection,
+    [...paths, "private/credentials.md"],
+    { maxPaths: null }
+  ).then(
+    () => "accepted",
+    (error: Error) => error.message
+  );
+  expect(excludedErr).toStartWith("INVALID_PATH: private/credentials.md");
+});
+
+test("parsePathsFromStdin strips BOM and CRLF, ignores blank lines, and preserves spaces in filenames", () => {
+  expect(
+    parsePathsFromStdin(
+      "\uFEFFa.md\r\n\r\n leading.md\r\ntrailing.md \n   \t  \nsub/b.md\n"
+    )
+  ).toEqual(["a.md", " leading.md", "trailing.md ", "sub/b.md"]);
+  expect(parsePathsFromStdin("   \n\r\n\t  ")).toEqual([]);
 });

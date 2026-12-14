@@ -7,7 +7,11 @@
  * @module src/cli/commands/indexCmd
  */
 
-import { resolveReindexScope } from "../../core/reindex-paths";
+import { isInitialized } from "../../config";
+import {
+  parsePathsFromStdin,
+  resolveReindexScope,
+} from "../../core/reindex-paths";
 import {
   type CliWriteLeaseOptions,
   type WriteLeaseContention,
@@ -28,6 +32,7 @@ import {
   type SyncResult,
   withContentTypeRules,
 } from "../../ingestion";
+import { loadConfigCached } from "../config-cache";
 import { CliError } from "../errors";
 import { type EmbedResult, embedStageOutcome } from "./embed";
 import {
@@ -48,6 +53,8 @@ export interface IndexOptions extends CliWriteLeaseOptions {
   collection?: string;
   /** Reindex only these files of `collection` */
   paths?: string[];
+  /** Read newline-delimited file paths for `collection` from stdin */
+  pathsStdin?: boolean;
   /** Run ingestion only, skip embedding */
   noEmbed?: boolean;
   /** Download models if missing */
@@ -179,6 +186,58 @@ function embedReceipt(result: EmbedResult): EmbedStageReceipt {
  * Execute gno index command.
  */
 export async function index(options: IndexOptions = {}): Promise<IndexResult> {
+  let paths: string[] | null = null;
+  if (options.paths !== undefined || options.pathsStdin) {
+    // Validate path-scoped flags and resolve paths before waiting on stdin
+    // (when flags already conflict), acquiring the write lease, or opening and
+    // syncing the index database.
+    if (!options.collection) {
+      throw new CliError("VALIDATION", "paths require a collection");
+    }
+    if (options.gitPull) {
+      throw new CliError(
+        "VALIDATION",
+        "paths cannot be combined with gitPull or an update command"
+      );
+    }
+    const requestedPaths = options.pathsStdin
+      ? [
+          ...(options.paths ?? []),
+          ...parsePathsFromStdin(await Bun.stdin.text()),
+        ]
+      : (options.paths ?? []);
+    if (requestedPaths.length === 0) {
+      throw new CliError("VALIDATION", "paths must list at least one path");
+    }
+
+    const initialized = await isInitialized(options.configPath);
+    if (!initialized) {
+      return { success: false, error: "GNO not initialized. Run: gno init" };
+    }
+    const configResult = await loadConfigCached(options.configPath);
+    if (!configResult.ok) {
+      return { success: false, error: configResult.error.message };
+    }
+    const targetCollection = configResult.value.collections.find(
+      (c) => c.name === options.collection
+    );
+    if (!targetCollection) {
+      return {
+        success: false,
+        error: `Collection not found: ${options.collection}`,
+      };
+    }
+    try {
+      paths = await resolveReindexScope(targetCollection, requestedPaths, {
+        gitPull: options.gitPull,
+        maxPaths: options.pathsStdin ? null : undefined,
+      });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      throw new CliError("VALIDATION", message.replace(/^[A-Z_]+: /, ""));
+    }
+  }
+
   return await withCliWriteLease(options, async () => {
     const initResult = await initStore({
       configPath: options.configPath,
@@ -190,18 +249,6 @@ export async function index(options: IndexOptions = {}): Promise<IndexResult> {
     }
 
     const { store, collections, config } = initResult;
-    let paths: string[] | null;
-    try {
-      paths = await resolveReindexScope(
-        options.collection ? (collections[0] ?? null) : null,
-        options.paths,
-        { gitPull: options.gitPull }
-      );
-    } catch (e) {
-      await store.close();
-      const message = e instanceof Error ? e.message : String(e);
-      throw new CliError("VALIDATION", message.replace(/^[A-Z_]+: /, ""));
-    }
     const db = store.getRawDb();
     const embedSkipped = options.noEmbed ?? false;
 

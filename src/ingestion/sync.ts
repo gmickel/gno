@@ -95,8 +95,15 @@ export { extractDocumentMetadata } from "./document-metadata";
 /** Default concurrency for file processing */
 const DEFAULT_CONCURRENCY = 1;
 
-/** Batch size for grouping writes into single transaction (Windows perf) */
-const TX_BATCH_SIZE = 50;
+/** Batch size for grouping writes into single transaction (perf) */
+export const TX_BATCH_SIZE = 250;
+
+/**
+ * Soft cap on estimated in-memory bytes of prepared artifacts and chunks held
+ * across pending `persist` closures before flushing a transaction batch.
+ * Prevents batches of multi-MB documents from accumulating toward `maxMemoryMb`.
+ */
+export const TX_BATCH_MAX_BYTES = 16 * 1024 * 1024;
 
 /** Max concurrency to prevent resource exhaustion */
 const MAX_CONCURRENCY = 16;
@@ -125,8 +132,41 @@ interface ProcessFileContext {
 
 type PreparedFileSync =
   | { kind: "done"; result: FileSyncResult }
-  | { kind: "write"; persist: () => Promise<FileSyncResult> }
+  | {
+      kind: "write";
+      persist: () => Promise<FileSyncResult>;
+      estimatedBytes?: number;
+    }
   | { kind: "record-container"; run: () => Promise<FileSyncResult> };
+
+type PreparedPathOp =
+  | { kind: "done"; result: FileSyncResult }
+  | {
+      kind: "record-error";
+      relPath: string;
+      errorRelPath: string;
+      status: "skipped" | "error";
+      code: string;
+      message: string;
+    }
+  | {
+      kind: "inactivate";
+      relPath: string;
+      existingDoc: DocumentRow | null;
+      recordDocuments: DocumentRow[];
+      overrideResult?: FileSyncResult;
+    }
+  | {
+      kind: "write";
+      relPath: string;
+      persist: () => Promise<FileSyncResult>;
+      estimatedBytes: number;
+    }
+  | {
+      kind: "record-container-done";
+      relPath: string;
+      result: FileSyncResult;
+    };
 
 /** A file still being indexed this long (or half its budget) is reported. */
 export const SLOW_CONVERSION_NOTICE_MS = 10_000;
@@ -387,37 +427,6 @@ const preserveDocumentWithError = (
     existing.contentTypeRulesFingerprint ?? undefined,
   changeJournal: false,
 });
-
-/**
- * Simple semaphore for bounded concurrency.
- */
-class Semaphore {
-  private permits: number;
-  private readonly waiting: Array<() => void> = [];
-
-  constructor(permits: number) {
-    this.permits = permits;
-  }
-
-  async acquire(): Promise<void> {
-    if (this.permits > 0) {
-      this.permits -= 1;
-      return;
-    }
-    await new Promise<void>((resolve) => {
-      this.waiting.push(resolve);
-    });
-  }
-
-  release(): void {
-    const next = this.waiting.shift();
-    if (next) {
-      next();
-    } else {
-      this.permits += 1;
-    }
-  }
-}
 
 function summarizePathResults(
   collection: string,
@@ -1093,8 +1102,16 @@ export class SyncService {
         };
       };
 
+      let chunkChars = 0;
+      for (const chunk of chunkInputs) {
+        chunkChars += chunk.text.length;
+      }
+      // UTF-16 JS strings hold ~2 bytes per code unit for both mirror and chunks.
+      const estimatedBytes = (artifact.markdown.length + chunkChars) * 2;
+
       return {
         kind: "write",
+        estimatedBytes,
         persist: async () => {
           try {
             if (!store.withTransaction) {
@@ -1344,6 +1361,71 @@ export class SyncService {
     );
   }
 
+  private async collectPostWriteProjectionIds(
+    collection: Collection,
+    store: StorePort,
+    relPath: string,
+    projectionSourceIds: Set<number>
+  ): Promise<FileSyncResult | null> {
+    const currentResult = await store.getDocument(collection.name, relPath);
+    if (!currentResult.ok) {
+      return {
+        relPath,
+        status: "error",
+        errorCode: currentResult.error.code,
+        errorMessage: currentResult.error.message,
+      };
+    }
+    const currentDoc = currentResult.value;
+    if (currentDoc?.active) {
+      const collectError = await this.collectProjectionSourceIds(
+        store,
+        currentDoc.id,
+        projectionSourceIds
+      );
+      if (collectError) {
+        return {
+          relPath,
+          status: "error",
+          errorCode: collectError.code,
+          errorMessage: collectError.message,
+        };
+      }
+    }
+    const currentDocuments = await store.listRecordDocuments(
+      collection.name,
+      relPath
+    );
+    if (!currentDocuments.ok) {
+      return {
+        relPath,
+        status: "error",
+        errorCode: currentDocuments.error.code,
+        errorMessage: currentDocuments.error.message,
+      };
+    }
+    for (const recordDocument of currentDocuments.value) {
+      if (!recordDocument.active) {
+        continue;
+      }
+      const collectError = await this.collectProjectionSourceIds(
+        store,
+        recordDocument.id,
+        projectionSourceIds
+      );
+      if (collectError) {
+        return {
+          relPath,
+          status: "error",
+          errorCode: collectError.code,
+          errorMessage: collectError.message,
+        };
+      }
+    }
+    return null;
+  }
+
+  // oxlint-disable-next-line max-lines-per-function -- targeted path sync with batched transactions
   async syncPaths(
     collection: Collection,
     store: StorePort,
@@ -1409,30 +1491,34 @@ export class SyncService {
       return null;
     };
 
-    for (const relPath of relPaths) {
+    const prepareOnePath = async (relPath: string): Promise<PreparedPathOp> => {
       const recordDocumentsResult = await store.listRecordDocuments(
         collection.name,
         relPath
       );
       if (!recordDocumentsResult.ok) {
-        results.push({
-          relPath,
-          status: "error",
-          errorCode: recordDocumentsResult.error.code,
-          errorMessage: recordDocumentsResult.error.message,
-        });
-        continue;
+        return {
+          kind: "done",
+          result: {
+            relPath,
+            status: "error",
+            errorCode: recordDocumentsResult.error.code,
+            errorMessage: recordDocumentsResult.error.message,
+          },
+        };
       }
       const recordDocuments = recordDocumentsResult.value;
       const existingResult = await store.getDocument(collection.name, relPath);
       if (!existingResult.ok) {
-        results.push({
-          relPath,
-          status: "error",
-          errorCode: existingResult.error.code,
-          errorMessage: existingResult.error.message,
-        });
-        continue;
+        return {
+          kind: "done",
+          result: {
+            relPath,
+            status: "error",
+            errorCode: existingResult.error.code,
+            errorMessage: existingResult.error.message,
+          },
+        };
       }
       const existingDoc = existingResult.value;
 
@@ -1446,21 +1532,14 @@ export class SyncService {
         const status = isSourceAvailabilitySkip(unprovenPrefix.code)
           ? "skipped"
           : "error";
-        await store
-          .recordError({
-            collection: collection.name,
-            relPath: unprovenPrefix.relPath || relPath,
-            code: unprovenPrefix.code,
-            message: unprovenPrefix.message,
-          })
-          .catch(() => undefined);
-        results.push({
+        return {
+          kind: "record-error",
           relPath,
+          errorRelPath: unprovenPrefix.relPath || relPath,
           status,
-          errorCode: unprovenPrefix.code,
-          errorMessage: unprovenPrefix.message,
-        });
-        continue;
+          code: unprovenPrefix.code,
+          message: unprovenPrefix.message,
+        };
       }
 
       const absPath = join(collection.path, relPath);
@@ -1473,27 +1552,31 @@ export class SyncService {
             ? String(error.code)
             : undefined;
         if (errorCode !== "ENOENT") {
-          results.push({
-            relPath,
-            status: "error",
-            errorCode: "STAT_FAILED",
-            errorMessage:
-              error instanceof Error ? error.message : "Failed to stat file",
-          });
-          continue;
+          return {
+            kind: "done",
+            result: {
+              relPath,
+              status: "error",
+              errorCode: "STAT_FAILED",
+              errorMessage:
+                error instanceof Error ? error.message : "Failed to stat file",
+            },
+          };
         }
         // A file is only proven deleted while its collection root can be
         // listed. Checked per absence: the root can vanish mid-batch.
         const rootError = await unavailableRootMessage(collection.path);
         if (rootError) {
           rootUnavailable = rootError;
-          results.push({
-            relPath,
-            status: "error",
-            errorCode: "SOURCE_AVAILABILITY_UNKNOWN",
-            errorMessage: rootError,
-          });
-          continue;
+          return {
+            kind: "done",
+            result: {
+              relPath,
+              status: "error",
+              errorCode: "SOURCE_AVAILABILITY_UNKNOWN",
+              errorMessage: rootError,
+            },
+          };
         }
         const preCollectFailed = await collectPreWriteSources(
           relPath,
@@ -1501,29 +1584,39 @@ export class SyncService {
           recordDocuments
         );
         if (preCollectFailed) {
-          results.push(preCollectFailed);
-          continue;
+          return { kind: "done", result: preCollectFailed };
         }
-        const inactive = await this.inactivateOneAbsentSource(
-          collection,
-          store,
+        const hasActiveToInactivate =
+          Boolean(existingDoc?.active) ||
+          recordDocuments.some((document) => document.active);
+        if (!hasActiveToInactivate) {
+          return {
+            kind: "done",
+            result: {
+              relPath,
+              status: existingDoc ? "unchanged" : "skipped",
+              docid: existingDoc?.docid,
+            },
+          };
+        }
+        return {
+          kind: "inactivate",
           relPath,
-          projectionSourceIds,
-          { existingDoc, recordDocuments }
-        );
-        results.push(inactive.result);
-        markedInactive += inactive.markedInactive;
-        continue;
+          existingDoc,
+          recordDocuments,
+        };
       }
 
       if (!stats.isFile()) {
-        results.push({
-          relPath,
-          status: "error",
-          errorCode: "NOT_FILE",
-          errorMessage: "Path is not a file",
-        });
-        continue;
+        return {
+          kind: "done",
+          result: {
+            relPath,
+            status: "error",
+            errorCode: "NOT_FILE",
+            errorMessage: "Path is not a file",
+          },
+        };
       }
 
       let canonicalSourcePath: string;
@@ -1538,23 +1631,27 @@ export class SyncService {
           sourceRelative.startsWith(`..${sep}`) ||
           isAbsolute(sourceRelative)
         ) {
-          results.push({
-            relPath,
-            status: "error",
-            errorCode: "PATH_OUTSIDE_COLLECTION",
-            errorMessage: "Source path resolves outside the collection root.",
-          });
-          continue;
+          return {
+            kind: "done",
+            result: {
+              relPath,
+              status: "error",
+              errorCode: "PATH_OUTSIDE_COLLECTION",
+              errorMessage: "Source path resolves outside the collection root.",
+            },
+          };
         }
         canonicalSourcePath = sourcePath;
       } catch {
-        results.push({
-          relPath,
-          status: "error",
-          errorCode: "PATH_UNRESOLVED",
-          errorMessage: "Source path could not be resolved safely.",
-        });
-        continue;
+        return {
+          kind: "done",
+          result: {
+            relPath,
+            status: "error",
+            errorCode: "PATH_UNRESOLVED",
+            errorMessage: "Source path could not be resolved safely.",
+          },
+        };
       }
 
       const sourceMtime = stats.mtime.toISOString();
@@ -1598,25 +1695,24 @@ export class SyncService {
             recordDocuments
           );
           if (preCollectFailed) {
-            results.push(preCollectFailed);
-            continue;
+            return { kind: "done", result: preCollectFailed };
           }
-          const inactive = await this.inactivateOneAbsentSource(
-            collection,
-            store,
+          const hasActiveToInactivate =
+            Boolean(existingDoc?.active) ||
+            recordDocuments.some((document) => document.active);
+          if (!hasActiveToInactivate) {
+            return { kind: "done", result };
+          }
+          return {
+            kind: "inactivate",
             relPath,
-            projectionSourceIds,
-            { existingDoc, recordDocuments }
-          );
-          markedInactive += inactive.markedInactive;
-          results.push(
-            inactive.result.status === "error" ? inactive.result : result
-          );
-          continue;
+            existingDoc,
+            recordDocuments,
+            overrideResult: result,
+          };
         }
         // Unchanged (or read-only NOT_FILE/NOT_FOUND): skip backlink & post-write queries.
-        results.push(result);
-        continue;
+        return { kind: "done", result };
       }
 
       // Collect pre-write projection sources BEFORE persisting any change so a
@@ -1627,80 +1723,206 @@ export class SyncService {
         recordDocuments
       );
       if (preCollectFailed) {
-        results.push(preCollectFailed);
-        continue;
+        return { kind: "done", result: preCollectFailed };
       }
 
-      const result =
-        preparedFile.kind === "record-container"
-          ? await preparedFile.run()
-          : await preparedFile.persist();
-      results.push(result);
-      if (
-        result.status === "unchanged" ||
-        result.status === "error" ||
-        result.status === "skipped"
-      ) {
-        continue;
+      if (preparedFile.kind === "record-container") {
+        // Record containers manage their own streaming + single transaction
+        // outside the batch BEGIN IMMEDIATE so they never hold a write lock while parsing.
+        const result = await preparedFile.run();
+        return { kind: "record-container-done", relPath, result };
       }
-      // Post-write projection identity must succeed so typed-edge cleanup can run.
-      const currentResult = await store.getDocument(collection.name, relPath);
-      if (!currentResult.ok) {
-        results[results.length - 1] = {
-          relPath,
-          status: "error",
-          errorCode: currentResult.error.code,
-          errorMessage: currentResult.error.message,
-        };
-        continue;
-      }
-      const currentDoc = currentResult.value;
-      if (currentDoc?.active) {
-        const collectError = await this.collectProjectionSourceIds(
-          store,
-          currentDoc.id,
-          projectionSourceIds
-        );
-        if (collectError) {
-          results[results.length - 1] = {
-            relPath,
-            status: "error",
-            errorCode: collectError.code,
-            errorMessage: collectError.message,
-          };
-          continue;
-        }
-      }
-      const currentDocuments = await store.listRecordDocuments(
-        collection.name,
-        relPath
-      );
-      if (!currentDocuments.ok) {
-        results[results.length - 1] = {
-          relPath,
-          status: "error",
-          errorCode: currentDocuments.error.code,
-          errorMessage: currentDocuments.error.message,
-        };
-        continue;
-      }
-      for (const recordDocument of currentDocuments.value) {
-        if (!recordDocument.active) {
-          continue;
-        }
-        const collectError = await this.collectProjectionSourceIds(
-          store,
-          recordDocument.id,
-          projectionSourceIds
-        );
-        if (collectError) {
-          results[results.length - 1] = {
-            relPath,
-            status: "error",
-            errorCode: collectError.code,
-            errorMessage: collectError.message,
-          };
+
+      return {
+        kind: "write",
+        relPath,
+        persist: preparedFile.persist,
+        estimatedBytes: preparedFile.estimatedBytes ?? 0,
+      };
+    };
+
+    type BatchPathOutcome = {
+      relPath: string;
+      result: FileSyncResult;
+      markedInactive: number;
+      needsPostWriteProjection: boolean;
+    };
+
+    const needsProjection = (status: FileSyncResult["status"]): boolean =>
+      status !== "unchanged" && status !== "error" && status !== "skipped";
+
+    // Prepare each batch outside SQLite write transactions, flushing when the
+    // batch reaches TX_BATCH_SIZE, TX_BATCH_MAX_BYTES of pending prepared data,
+    // or a duplicate relPath (so repeated paths see prior writes).
+    let cursor = 0;
+    while (cursor < relPaths.length) {
+      const preparedOps: PreparedPathOp[] = [];
+      const batchSeen = new Set<string>();
+      let pendingBytes = 0;
+      while (cursor < relPaths.length && preparedOps.length < TX_BATCH_SIZE) {
+        const relPath = relPaths[cursor];
+        if (relPath === undefined || batchSeen.has(relPath)) {
           break;
+        }
+        batchSeen.add(relPath);
+        cursor += 1;
+        const op = await prepareOnePath(relPath);
+        preparedOps.push(op);
+        if (op.kind === "write") {
+          pendingBytes += op.estimatedBytes;
+          if (pendingBytes >= TX_BATCH_MAX_BYTES) {
+            break;
+          }
+        }
+      }
+
+      let hasWrites = false;
+      for (const op of preparedOps) {
+        if (
+          op.kind === "write" ||
+          op.kind === "inactivate" ||
+          op.kind === "record-error"
+        ) {
+          hasWrites = true;
+          break;
+        }
+      }
+
+      const commitBatch = async (): Promise<BatchPathOutcome[]> => {
+        const outcomes: BatchPathOutcome[] = [];
+        for (const op of preparedOps) {
+          if (op.kind === "done") {
+            outcomes.push({
+              relPath: op.result.relPath,
+              result: op.result,
+              markedInactive: 0,
+              needsPostWriteProjection: false,
+            });
+            continue;
+          }
+          if (op.kind === "record-container-done") {
+            outcomes.push({
+              relPath: op.relPath,
+              result: op.result,
+              markedInactive: 0,
+              needsPostWriteProjection: needsProjection(op.result.status),
+            });
+            continue;
+          }
+          if (op.kind === "record-error") {
+            await store
+              .recordError({
+                collection: collection.name,
+                relPath: op.errorRelPath,
+                code: op.code,
+                message: op.message,
+              })
+              .catch(() => undefined);
+            outcomes.push({
+              relPath: op.relPath,
+              result: {
+                relPath: op.relPath,
+                status: op.status,
+                errorCode: op.code,
+                errorMessage: op.message,
+              },
+              markedInactive: 0,
+              needsPostWriteProjection: false,
+            });
+            continue;
+          }
+          if (op.kind === "inactivate") {
+            const inactive = await this.inactivateOneAbsentSource(
+              collection,
+              store,
+              op.relPath,
+              projectionSourceIds,
+              {
+                existingDoc: op.existingDoc,
+                recordDocuments: op.recordDocuments,
+              }
+            );
+            const result =
+              op.overrideResult && inactive.result.status !== "error"
+                ? op.overrideResult
+                : inactive.result;
+            outcomes.push({
+              relPath: op.relPath,
+              result,
+              markedInactive: inactive.markedInactive,
+              needsPostWriteProjection: false,
+            });
+            continue;
+          }
+          const result = await op.persist();
+          outcomes.push({
+            relPath: op.relPath,
+            result,
+            markedInactive: 0,
+            needsPostWriteProjection: needsProjection(result.status),
+          });
+        }
+        return outcomes;
+      };
+
+      let batchOutcomes: BatchPathOutcome[];
+      if (!hasWrites) {
+        batchOutcomes = await commitBatch();
+      } else if (store.withTransaction) {
+        const txResult = await store.withTransaction(commitBatch);
+        if (txResult.ok) {
+          batchOutcomes = txResult.value;
+        } else {
+          batchOutcomes = preparedOps.map((op) => {
+            if (op.kind === "done") {
+              return {
+                relPath: op.result.relPath,
+                result: op.result,
+                markedInactive: 0,
+                needsPostWriteProjection: false,
+              };
+            }
+            if (op.kind === "record-container-done") {
+              return {
+                relPath: op.relPath,
+                result: op.result,
+                markedInactive: 0,
+                needsPostWriteProjection: needsProjection(op.result.status),
+              };
+            }
+            return {
+              relPath: op.relPath,
+              result: {
+                relPath: op.relPath,
+                status: "error",
+                errorCode: txResult.error.code,
+                errorMessage: txResult.error.message,
+              },
+              markedInactive: 0,
+              needsPostWriteProjection: false,
+            };
+          });
+        }
+      } else {
+        batchOutcomes = await commitBatch();
+      }
+
+      for (const outcome of batchOutcomes) {
+        markedInactive += outcome.markedInactive;
+        const resultIdx = results.length;
+        results.push(outcome.result);
+        if (!outcome.needsPostWriteProjection) {
+          continue;
+        }
+        // Post-write projection identity must succeed so typed-edge cleanup can run.
+        const postError = await this.collectPostWriteProjectionIds(
+          collection,
+          store,
+          outcome.relPath,
+          projectionSourceIds
+        );
+        if (postError) {
+          results[resultIdx] = postError;
         }
       }
     }
@@ -2205,50 +2427,73 @@ export class SyncService {
       1,
       Math.min(MAX_CONCURRENCY, options.concurrency ?? DEFAULT_CONCURRENCY)
     );
-    const semaphore = concurrency > 1 ? new Semaphore(concurrency) : undefined;
 
-    for (let i = 0; i < entries.length; i += TX_BATCH_SIZE) {
-      const batch = entries.slice(i, i + TX_BATCH_SIZE);
-      for (const entry of batch) {
-        seenPaths.add(entry.relPath);
+    const prepareBatchEntry = async (
+      entry: WalkEntry
+    ): Promise<PreparedFileSync> => {
+      const item = await this.prepareFileForSync(
+        collection,
+        entry,
+        store,
+        syncOptions,
+        buildContext(entry)
+      );
+      if (item.kind === "record-container") {
+        return { kind: "done", result: await item.run() };
       }
+      return item;
+    };
 
-      // Prepare batch outside any SQLite write transaction (sequentially or
-      // with bounded concurrency), preserving deterministic `batch` order.
-      // Record containers run their own streaming + single transaction outside
-      // the batch BEGIN IMMEDIATE so they never hold a write lock while parsing.
-      const prepareBatchEntry = async (
-        entry: WalkEntry
-      ): Promise<PreparedFileSync> => {
-        const item = await this.prepareFileForSync(
-          collection,
-          entry,
-          store,
-          syncOptions,
-          buildContext(entry)
-        );
-        if (item.kind === "record-container") {
-          return { kind: "done", result: await item.run() };
-        }
-        return item;
-      };
-      let preparedBatch: PreparedFileSync[];
-      if (!semaphore) {
-        preparedBatch = [];
-        for (const entry of batch) {
-          preparedBatch.push(await prepareBatchEntry(entry));
-        }
-      } else {
-        preparedBatch = await Promise.all(
-          batch.map(async (entry) => {
-            await semaphore.acquire();
-            try {
-              return await prepareBatchEntry(entry);
-            } finally {
-              semaphore.release();
+    let entryCursor = 0;
+    while (entryCursor < entries.length) {
+      const batch: WalkEntry[] = [];
+      const preparedBatch: PreparedFileSync[] = [];
+      let pendingBytes = 0;
+
+      // Prepare batch outside any SQLite write transaction (sequentially or in
+      // bounded-concurrency waves), preserving deterministic `batch` order and
+      // flushing as soon as prepared output bytes reach TX_BATCH_MAX_BYTES so
+      // small compressed inputs that expand into multi-MB mirrors cannot pile up.
+      while (entryCursor < entries.length && batch.length < TX_BATCH_SIZE) {
+        if (concurrency === 1) {
+          const entry = entries[entryCursor];
+          if (!entry) break;
+          entryCursor += 1;
+          seenPaths.add(entry.relPath);
+          batch.push(entry);
+          const item = await prepareBatchEntry(entry);
+          preparedBatch.push(item);
+          if (item.kind === "write") {
+            pendingBytes += item.estimatedBytes ?? 0;
+          }
+        } else {
+          const waveLimit = Math.min(
+            concurrency,
+            TX_BATCH_SIZE - batch.length,
+            entries.length - entryCursor
+          );
+          const wave = entries.slice(entryCursor, entryCursor + waveLimit);
+          entryCursor += wave.length;
+          for (const entry of wave) {
+            seenPaths.add(entry.relPath);
+          }
+          const preparedWave = await Promise.all(
+            wave.map((entry) => prepareBatchEntry(entry))
+          );
+          for (let idx = 0; idx < wave.length; idx += 1) {
+            const entry = wave[idx];
+            const item = preparedWave[idx];
+            if (!entry || !item) continue;
+            batch.push(entry);
+            preparedBatch.push(item);
+            if (item.kind === "write") {
+              pendingBytes += item.estimatedBytes ?? 0;
             }
-          })
-        );
+          }
+        }
+        if (pendingBytes >= TX_BATCH_MAX_BYTES) {
+          break;
+        }
       }
 
       let hasWrites = false;
@@ -2289,12 +2534,13 @@ export class SyncService {
       if (store.withTransaction) {
         const txResult = await store.withTransaction(commitBatch);
         if (!txResult.ok) {
-          errors.push({
-            relPath: "(transaction batch)",
-            code: txResult.error.code,
-            message: txResult.error.message,
-          });
-          break; // Abort on transaction failure
+          // Abort before the missing-file inactivation pass: later batches
+          // have not entered `seenPaths`, so continuing would falsely mark
+          // still-present files inactive and hide the commit failure.
+          throw new Error(
+            `Store transaction failed (${txResult.error.code}): ${txResult.error.message}`,
+            { cause: txResult.error }
+          );
         }
         for (let idx = 0; idx < batch.length; idx += 1) {
           const entry = batch[idx];

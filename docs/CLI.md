@@ -1386,6 +1386,7 @@ Full index end-to-end: runs `gno update` then `gno embed`. This is the recommend
 gno index                   # Index all collections
 gno index notes             # Index specific collection
 gno index notes --path a.md sub/b.md   # Reindex only these files
+printf 'a.md\nsub/b.md\n' | gno index notes --paths-stdin --no-embed  # Large path batches via stdin
 gno index --no-embed        # Skip embedding (same as gno update)
 gno index --git-pull        # Pull git repos first
 gno index --json            # Sync receipt plus embedding outcome
@@ -1397,6 +1398,7 @@ Options:
 
 - `--collection <name>` - Scope to single collection
 - `--path <path...>` - Reindex only these files of the collection (relative to its root, or absolute inside it). Needs a collection; at most 256 files, and directories are rejected (reindex the collection instead); a file that no longer exists is removed from the index. Cannot be combined with `--git-pull`
+- `--paths-stdin` - Read newline-delimited file paths of the collection from stdin (blank/whitespace-only lines ignored, leading/trailing spaces in filenames preserved, deduplicated; can be combined with `--path`). Supports large batches (10,000+ paths) without hitting OS argv limits or the 256-path cap. Needs a collection; cannot be combined with `--git-pull`
 - `--no-embed` - Skip embedding phase
 - `--models-pull` - Download models if missing
 - `--git-pull` - Run `git pull` in git repositories

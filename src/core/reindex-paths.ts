@@ -27,12 +27,30 @@ const missing = (error: unknown): boolean =>
   (error.code === "ENOENT" || error.code === "ENOTDIR");
 
 const MAX_SYMLINK_HOPS = 32;
+const LINE_SPLIT_RE = /\r?\n/;
 
 /**
  * Most paths one request may list, and most a queued job keeps after merging.
  * Past it, reindexing the whole collection is the better call.
  */
 export const MAX_REINDEX_PATHS = 256;
+
+/**
+ * Parse newline-delimited paths read from stdin, stripping a leading UTF-8 BOM
+ * and CRLF `\r` endings, ignoring empty or whitespace-only lines, and
+ * preserving intentional leading/trailing spaces in filenames.
+ */
+export function parsePathsFromStdin(raw: string): string[] {
+  const text = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
+  const paths: string[] = [];
+  for (const line of text.split(LINE_SPLIT_RE)) {
+    if (line.trim().length === 0) {
+      continue;
+    }
+    paths.push(line);
+  }
+  return paths;
+}
 
 /**
  * Realpath of `path`, or of its nearest existing ancestor below `root`. A
@@ -76,16 +94,19 @@ async function nearestRealpath(
  */
 export async function resolveReindexPaths(
   collection: Collection,
-  paths: readonly unknown[]
+  paths: readonly unknown[],
+  options: { maxPaths?: number | null } = {}
 ): Promise<string[]> {
   if (paths.length === 0) {
     throw new Error(
       `${MCP_ERRORS.INVALID_INPUT.code}: paths must list at least one path`
     );
   }
-  if (paths.length > MAX_REINDEX_PATHS) {
+  const maxPaths =
+    options.maxPaths === undefined ? MAX_REINDEX_PATHS : options.maxPaths;
+  if (maxPaths !== null && paths.length > maxPaths) {
     throw new Error(
-      `${MCP_ERRORS.INVALID_INPUT.code}: paths lists ${paths.length} paths (at most ${MAX_REINDEX_PATHS}); reindex the whole collection instead`
+      `${MCP_ERRORS.INVALID_INPUT.code}: paths lists ${paths.length} paths (at most ${maxPaths}); reindex the whole collection instead`
     );
   }
   const root = resolve(collection.path);
@@ -108,6 +129,10 @@ export async function resolveReindexPaths(
       throw new Error(
         `${MCP_ERRORS.INVALID_PATH.code}: ${path} is outside collection ${collection.name}`
       );
+    }
+    const posixRel = toPosix(rel);
+    if (resolved.has(posixRel)) {
+      continue;
     }
     // A missing file is checked through its nearest existing folder, so a
     // deletion path cannot leave the root through a symlinked parent.
@@ -132,12 +157,12 @@ export async function resolveReindexPaths(
     }
     // A listed path obeys the collection's own pattern, include and exclude
     // rules: an excluded file must not become searchable by naming it.
-    if (!matchesWalkPath(toPosix(rel), collectionToWalkConfig(collection, 0))) {
+    if (!matchesWalkPath(posixRel, collectionToWalkConfig(collection, 0))) {
       throw new Error(
         `${MCP_ERRORS.INVALID_PATH.code}: ${path} is not part of collection ${collection.name} (its pattern, include or exclude rules leave it out)`
       );
     }
-    resolved.add(toPosix(rel));
+    resolved.add(posixRel);
   }
   return [...resolved];
 }
@@ -150,7 +175,11 @@ export async function resolveReindexPaths(
 export async function resolveReindexScope(
   collection: Collection | null,
   paths: readonly unknown[] | undefined,
-  options: { gitPull?: boolean; runUpdateCmd?: boolean } = {}
+  options: {
+    gitPull?: boolean;
+    runUpdateCmd?: boolean;
+    maxPaths?: number | null;
+  } = {}
 ): Promise<string[] | null> {
   if (paths === undefined) return null;
   if (!collection) {
@@ -163,5 +192,5 @@ export async function resolveReindexScope(
       `${MCP_ERRORS.INVALID_INPUT.code}: paths cannot be combined with gitPull or an update command`
     );
   }
-  return resolveReindexPaths(collection, paths);
+  return resolveReindexPaths(collection, paths, { maxPaths: options.maxPaths });
 }
