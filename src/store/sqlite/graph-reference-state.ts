@@ -258,7 +258,8 @@ export function createGraphReferenceStore(db: Database): GraphReferenceStore {
         ),
         -- SQLite text functions stop at an embedded NUL, so such a
         -- reference's segment keys are unreliable: keep it unfiltered.
-        candidates AS (
+        -- Materialized: the branches below would otherwise each rescan links.
+        candidates AS MATERIALIZED (
           SELECT id, target_ref_norm FROM doc_links WHERE ${[
             ...linkTargetSegmentKeys("target_ref_norm").map(
               (key) => `${key} IN (SELECT segment FROM segment_keys)`
