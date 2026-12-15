@@ -220,7 +220,8 @@ export function createGraphReferenceStore(db: Database): GraphReferenceStore {
       const matched = db
         .query<{ sourceId: number }, [string]>(`
         WITH targets AS (
-          SELECT json_extract(value, '$.collection') AS collection,
+          SELECT key AS tid,
+            json_extract(value, '$.collection') AS collection,
             json_extract(value, '$.rel_path') AS rel_path,
             json_extract(value, '$.title') AS title,
             json_extract(value, '$.wiki_title') AS wiki_title,
@@ -233,8 +234,10 @@ export function createGraphReferenceStore(db: Database): GraphReferenceStore {
         -- Each branch below compares the reference (as stored, without or
         -- with .md) with one of these values by equality or path suffix, so
         -- the two share a last segment. Narrowing the scan to links with a
-        -- shared key leaves the result exact and links x targets small.
-        segment_keys(segment) AS (
+        -- shared key, and pairing each with only the targets sharing it,
+        -- leaves the result exact and links x targets small, even when one
+        -- target's popular name keys many links.
+        segment_keys(tid, segment) AS (
           ${[
             "lower(trim(title))",
             "lower(rel_path)",
@@ -245,24 +248,39 @@ export function createGraphReferenceStore(db: Database): GraphReferenceStore {
             "wiki_base",
             "wiki_base || '.md'",
           ]
-            .map((value) => `SELECT ${lastPathSegmentExpr(value)} FROM targets`)
+            .map(
+              (value) =>
+                `SELECT tid, ${lastPathSegmentExpr(value)} FROM targets`
+            )
             .join(" UNION ")}
-          UNION SELECT s.value FROM targets, json_each(targets.ws_segments) s
+          UNION SELECT targets.tid, s.value
+            FROM targets, json_each(targets.ws_segments) s
         ),
         -- SQLite text functions stop at an embedded NUL, so such a
         -- reference's segment keys are unreliable: keep it unfiltered.
         candidates AS (
-          SELECT id FROM doc_links WHERE ${[
+          SELECT id, target_ref_norm FROM doc_links WHERE ${[
             ...linkTargetSegmentKeys("target_ref_norm").map(
               (key) => `${key} IN (SELECT segment FROM segment_keys)`
             ),
             HAS_NUL("target_ref_norm"),
           ].join(" OR ")}
+        ),
+        candidate_keys(id, segment) AS (
+          ${linkTargetSegmentKeys("target_ref_norm")
+            .map((key) => `SELECT id, ${key} FROM candidates`)
+            .join(" UNION ALL ")}
+        ),
+        pairs(id, tid) AS (
+          SELECT ck.id, sk.tid FROM candidate_keys ck
+            JOIN segment_keys sk ON sk.segment = ck.segment
+          UNION SELECT c.id, t.tid FROM candidates c, targets t
+            WHERE ${HAS_NUL("c.target_ref_norm")}
         )
         SELECT DISTINCT dl.source_doc_id AS sourceId
-        FROM candidates c JOIN doc_links dl ON dl.id = c.id
+        FROM pairs p JOIN doc_links dl ON dl.id = p.id
         JOIN documents src ON src.id = dl.source_doc_id AND src.active = 1
-        JOIN targets t ON (
+        JOIN targets t ON t.tid = p.tid AND (
           (t.collection = COALESCE(dl.target_collection, src.collection) AND (
             (dl.link_type = 'markdown' AND dl.target_ref_norm = t.rel_path) OR
             (dl.link_type = 'wiki' AND ${buildWikiMatchExpression("t", "dl.target_ref_norm")})
