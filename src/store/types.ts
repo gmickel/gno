@@ -726,6 +726,15 @@ export interface GraphReferenceStore {
   incomingLinkSources(identities: GraphReferenceDocument[]): number[];
   /** Frontmatter-relation sources targeting any of the given `#docid` strings. */
   docidReferenceSources?(docids: readonly string[]): number[];
+  /**
+   * Active sources of the given (graph-hinted) content types whose unqualified
+   * wiki reference, percent-decoded as a path relative to the source, names
+   * one of the given documents in the source's collection.
+   */
+  encodedPathSources?(
+    identities: readonly GraphReferenceDocument[],
+    contentTypes: readonly string[]
+  ): number[];
   /** Sources of stored typed edges pointing at any of the given documents. */
   edgeSources?(documentIds: readonly number[]): number[];
   /** Whether any inventory source has a stored frontmatter reference. */

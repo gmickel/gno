@@ -223,6 +223,7 @@ async function affectedSources(
   requestedSources: Set<number> | undefined,
   dirty: boolean,
   resolvers: { current: () => Resolve; previous: () => Resolve },
+  hintedContentTypes: readonly string[],
   slicer: Slicer
 ): Promise<Set<number> | undefined> {
   const currentById = new Map(current.map((doc) => [doc.documentId, doc]));
@@ -292,6 +293,16 @@ async function affectedSources(
       await slicer.maybeYield();
       for (const id of graph.incomingLinkSources(
         linkAddressableIdentities.slice(i, i + INCOMING_LINK_CHUNK)
+      ))
+        selected.add(id);
+    }
+    // Graph-hinted sources also resolve a reference as a percent-decoded
+    // relative path; one pass over their encoded references covers them all.
+    if (graph.encodedPathSources && hintedContentTypes.length > 0) {
+      await slicer.maybeYield();
+      for (const id of graph.encodedPathSources(
+        linkAddressableIdentities,
+        hintedContentTypes
       ))
         selected.add(id);
     }
@@ -437,6 +448,8 @@ async function targetedPlan(
     requestedSources,
     dirty,
     { current: unresolvable, previous: unresolvable },
+    // Only planned without graph hints.
+    [],
     slicer
   );
   if (!selected) return;
@@ -466,6 +479,7 @@ async function fullInventoryPlan(
   graph: GraphReferenceStore | undefined,
   memberships: ReturnType<typeof membershipsFromCollectionRows>,
   incremental: { requestedSources?: Set<number>; dirty: boolean } | undefined,
+  hintedContentTypes: readonly string[],
   slicer: Slicer
 ): Promise<ProjectionPlan> {
   let allDocs: GraphDocumentIdentity[];
@@ -507,6 +521,7 @@ async function fullInventoryPlan(
                 memberships
               ),
           },
+          hintedContentTypes,
           slicer
         )
       : undefined;
@@ -588,7 +603,10 @@ export async function projectGraph(
         options.onGraphRebuild?.("collections-changed");
     }
     // Configured graph hints resolve every hinted source's links in memory.
-    const hasGraphHints = [...graphHintsByContentType.values()].some(Boolean);
+    const hintedContentTypes = [...graphHintsByContentType]
+      .filter(([, hint]) => hint !== null)
+      .map(([contentType]) => contentType);
+    const hasGraphHints = hintedContentTypes.length > 0;
     const plan =
       (!full && graph && state && !hasGraphHints
         ? await targetedPlan(
@@ -604,6 +622,7 @@ export async function projectGraph(
         graph,
         memberships,
         !full && state ? { requestedSources, dirty: state.dirty } : undefined,
+        hintedContentTypes,
         slicer
       ));
     // Persist interruption authority before starting the projection transaction.

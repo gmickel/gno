@@ -8,6 +8,7 @@
 import { expect, test } from "bun:test";
 
 import type { NormalizedContentTypeRule } from "../../src/config";
+import type { GraphReferenceDocument } from "../../src/store/types";
 
 import { rules } from "../../evals/fixtures/acceptance/graph-reconciliation/fixture";
 import {
@@ -311,6 +312,7 @@ test("a link edit without a changed identity still recovers in full", async () =
  */
 async function encodedConfiguredLink(
   initial: Record<string, string>,
+  initialEdges: string[],
   steps: Array<[string, (sources: Record<string, string>) => void, string[]]>
 ) {
   const fixture = await openFixture();
@@ -335,6 +337,7 @@ async function encodedConfiguredLink(
     await new SyncService().syncAll(fixture.collections, fixture.store, {
       contentTypeRules,
     });
+    expect(edges()).toEqual(initialEdges);
     const service = new SyncService();
     for (const [index, [changed, mutate, expected]] of steps.entries()) {
       mutate(sources);
@@ -377,6 +380,7 @@ test("deferred repair follows a percent-encoded configured link through delete a
       "targets/some file.md": target,
       "targets/fallback.md": "# some%20file.md\n",
     },
+    ["a.md -> some file.md"],
     [
       [
         "some file.md",
@@ -393,14 +397,18 @@ test("deferred repair follows a percent-encoded configured link through delete a
 });
 
 test("deferred repair adds a percent-encoded configured link when its target appears", async () => {
-  await encodedConfiguredLink({}, [
+  await encodedConfiguredLink(
+    {},
+    [],
     [
-      "some file.md",
-      (s) => void (s["targets/some file.md"] = "# Some file\n"),
-      ["a.md -> some file.md"],
-    ],
-    ["some file.md", (s) => void delete s["targets/some file.md"], []],
-  ]);
+      [
+        "some file.md",
+        (s) => void (s["targets/some file.md"] = "# Some file\n"),
+        ["a.md -> some file.md"],
+      ],
+      ["some file.md", (s) => void delete s["targets/some file.md"], []],
+    ]
+  );
 });
 
 test("a popular link target keeps each synchronous incoming-link lookup bounded and exact", async () => {
@@ -487,3 +495,78 @@ test("a popular link target keeps each synchronous incoming-link lookup bounded 
     await store.close();
   }
 }, 60_000);
+
+test("only graph-hinted sources are selected by a percent-decoded path", async () => {
+  const store = new SqliteAdapter();
+  expect((await store.open(":memory:", "porter")).ok).toBe(true);
+  try {
+    expect(
+      (
+        await store.syncCollections([
+          {
+            name: "notes",
+            path: "/tmp/gno-encoded-path",
+            pattern: "**/*.md",
+            include: [],
+            exclude: [],
+          },
+        ])
+      ).ok
+    ).toBe(true);
+    const add = async (relPath: string, contentType?: string) => {
+      const doc = await store.upsertDocument({
+        collection: "notes",
+        relPath,
+        contentType,
+        sourceHash: relPath,
+        sourceMime: "text/markdown",
+        sourceExt: ".md",
+        sourceSize: 1,
+        sourceMtime: "2026-12-15T00:00:00Z",
+      });
+      if (!doc.ok) throw new Error(doc.error.message);
+      return doc.value.id;
+    };
+    const hinted = await add("hinted.md", "meeting");
+    const plain = await add("plain.md");
+    for (const id of [hinted, plain])
+      expect(
+        (
+          await store.setDocLinks(
+            id,
+            [
+              {
+                targetRef: "some%20file.md",
+                targetRefNorm: "some%20file.md",
+                linkType: "wiki",
+                startLine: 1,
+                startCol: 1,
+                endLine: 1,
+                endCol: 2,
+              },
+            ],
+            "parsed"
+          )
+        ).ok
+      ).toBe(true);
+    const target = await add("some file.md");
+    const identity = store
+      .getRawDb()
+      .query<GraphReferenceDocument, [number]>(
+        `SELECT id AS documentId, collection, rel_path AS relPath, docid, uri,
+          title, mirror_hash AS mirrorHash, source_hash AS sourceHash,
+          content_type AS contentType FROM documents WHERE id = ?`
+      )
+      .get(target)!;
+    const graph = store.graphReferenceStore();
+    // The stored-spelling lookup sees neither; the decoded pass sees only
+    // the hinted source, and nothing when no content type is hinted.
+    expect(graph.incomingLinkSources([identity])).toEqual([]);
+    expect(graph.encodedPathSources?.([identity], ["meeting"])).toEqual([
+      hinted,
+    ]);
+    expect(graph.encodedPathSources?.([identity], [])).toEqual([]);
+  } finally {
+    await store.close();
+  }
+});

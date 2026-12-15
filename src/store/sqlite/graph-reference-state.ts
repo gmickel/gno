@@ -34,14 +34,16 @@ const IRREGULAR_WORKSPACE_REFS = `SELECT DISTINCT dl.source_doc_id AS sourceId,
     OR dl.target_ref_norm LIKE '%/..' OR dl.target_ref_norm IN ('.', '..'))`;
 
 /**
- * Unqualified wiki references holding a percent escape. Graph-hint resolution
- * decodes one as a path relative to its source (`normalizeMarkdownPath`), a
- * spelling the stored-spelling predicate of `incomingLinkSources` cannot see.
+ * Unqualified wiki references holding a percent escape, from active sources
+ * of the given (graph-hinted) content types. Graph-hint resolution decodes
+ * one as a path relative to its source (`normalizeMarkdownPath`), a spelling
+ * the stored-spelling predicate of `incomingLinkSources` cannot see.
  */
 const ENCODED_WIKI_REFS = `SELECT DISTINCT dl.source_doc_id AS sourceId,
   dl.target_ref_norm AS ref, src.collection, src.rel_path AS relPath
   FROM doc_links dl JOIN documents src ON src.id = dl.source_doc_id AND src.active = 1
-  WHERE dl.link_type = 'wiki' AND dl.target_collection IS NULL
+  WHERE src.content_type IN (SELECT value FROM json_each(?))
+    AND dl.link_type = 'wiki' AND dl.target_collection IS NULL
     AND instr(dl.target_ref_norm, '%') > 0`;
 
 /**
@@ -333,12 +335,17 @@ export function createGraphReferenceStore(db: Database): GraphReferenceStore {
         const segment = normalized.slice(normalized.lastIndexOf("/") + 1);
         if (segments.has(segment)) sources.add(sourceId);
       }
+      return [...sources].sort((a, b) => a - b);
+    },
+    encodedPathSources(identities, contentTypes) {
+      if (identities.length === 0 || contentTypes.length === 0) return [];
       // Graph-hint resolution also tries a reference as a path relative to
-      // its source, percent-decoded; add the sources whose decoded path names
-      // one of these documents in their own collection.
+      // its source, percent-decoded: select the hinted sources whose decoded
+      // path names one of these documents in their own collection.
       const paths = new Set(
         identities.map((d) => `${d.collection}\0${d.relPath}`)
       );
+      const sources = new Set<number>();
       for (const { sourceId, ref, collection, relPath } of db
         .query<
           {
@@ -347,9 +354,9 @@ export function createGraphReferenceStore(db: Database): GraphReferenceStore {
             collection: string;
             relPath: string;
           },
-          []
+          [string]
         >(ENCODED_WIKI_REFS)
-        .all()) {
+        .all(JSON.stringify(contentTypes))) {
         if (sources.has(sourceId)) continue;
         const decoded = normalizeMarkdownPath(
           normalizeRelationTarget(ref),
