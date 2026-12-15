@@ -474,6 +474,26 @@ describe("link integrity audit", () => {
     expect(core(resolveGraphLinkTargetsBulk(db, all))).toEqual(sql);
   });
 
+  test("bulk resolution keeps the SQL answer for references holding NUL", async () => {
+    const foo = await addDocument("foo.md", "foo");
+    const targets = ["dir/foo\u0000bar", "foo", "missing"].map(
+      (targetRefNorm) => ({
+        targetRefNorm,
+        targetCollection: "notes",
+        linkType: "wiki" as const,
+      })
+    );
+    const db = adapter.getRawDb();
+    const { resolveGraphLinkTargets } =
+      await import("../../src/store/sqlite/graph-link-resolver");
+    const ids = (strategy: "sql" | "bulk") =>
+      resolveGraphLinkTargets(db, targets, strategy).map(
+        (result) => result?.targetId ?? null
+      );
+    expect(ids("sql")).toEqual([foo, foo, null]);
+    expect(ids("bulk")).toEqual(ids("sql"));
+  });
+
   test("source and target lookups retain supporting indexes", () => {
     const db = adapter.getRawDb();
     const indexes = db
