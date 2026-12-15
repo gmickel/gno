@@ -74,7 +74,8 @@ const clean = { dirty: 0, in_progress: 0 };
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), "gno-index-no-graph-"));
   docs = join(root, "docs");
-  await mkdir(docs, { recursive: true });
+  // A link workspace, so `[[target/]]` resolves by normalized basename.
+  await mkdir(join(docs, ".obsidian"), { recursive: true });
   await writeFile(join(docs, "a.md"), "# A\n\nSee [[Target]].\n");
   env = {
     ...(process.env as Record<string, string>),
@@ -137,6 +138,37 @@ test("--no-graph leaves the graph dirty with and without --paths-stdin; the next
   expect(await graph()).toEqual({
     active: ["a.md", "c.md", "d.md", "target.md"],
     edges: ["a.md -> target.md", "c.md -> target.md"],
+    state: clean,
+  });
+
+  // A workspace reference whose normalization drops a trailing slash.
+  await writeFile(join(docs, "e.md"), "# E\n\nSee [[target/]].\n");
+  run = gno("e.md\n", "index", "notes", "--paths-stdin", "--no-embed");
+  expect(run.code).toBe(0);
+  expect((await graph()).edges).toEqual([
+    "a.md -> target.md",
+    "c.md -> target.md",
+    "e.md -> target.md",
+  ]);
+
+  // Deleting the target under --no-graph, then repairing from an unrelated
+  // path, drops every edge to it, the trailing-slash one included.
+  await safeRm(join(docs, "target.md"));
+  run = gno(
+    "target.md\n",
+    "index",
+    "notes",
+    "--paths-stdin",
+    "--no-graph",
+    "--no-embed"
+  );
+  expect(run.code).toBe(0);
+  await writeFile(join(docs, "d.md"), "# D\n\nchanged\n");
+  run = gno("d.md\n", "index", "notes", "--paths-stdin", "--no-embed");
+  expect(run.code).toBe(0);
+  expect(await graph()).toEqual({
+    active: ["a.md", "c.md", "d.md", "e.md"],
+    edges: [],
     state: clean,
   });
 });

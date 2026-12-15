@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Link resolution for large target sets now keeps only the documents the targets can match instead of refusing indexes above 100,000 active documents. Above that size, graph projection previously fell back to a SQL join of every target with every document.
 - Finding the sources that link to added, removed or renamed documents now narrows the link scan by last path segment first, instead of evaluating every link against every changed document.
 
+### Fixed
+
+- Removing or renaming a note now also drops or re-resolves workspace wiki links that name it with a spelling the link resolver normalizes, such as `[[note/]]` or `[[folder/note/sub/..]]`. Before, a full `gno index` or `gno update` that removed the note left such a link's graph edge pointing at it.
+
 ## [2.20.0] - 2026-12-14
 
 Thanks to @DanielKillenberger for contributing these indexing changes (#378).

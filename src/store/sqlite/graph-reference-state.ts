@@ -15,6 +15,22 @@ import {
   linkTargetSegmentKeys,
 } from "../../core/graph-resolver";
 import { normalizeWikiName, stripWikiMdExt } from "../../core/links";
+import { normalizeWorkspaceTarget } from "./workspace-link-resolver";
+
+/**
+ * Workspace wiki references whose workspace normalization can change their
+ * last path segment (`target/`, `notes/..`, `.`), which the stored-spelling
+ * predicate of `incomingLinkSources` cannot see.
+ */
+const IRREGULAR_WORKSPACE_REFS = `SELECT DISTINCT dl.source_doc_id AS sourceId,
+  dl.target_ref_norm AS ref
+  FROM doc_links dl JOIN documents src ON src.id = dl.source_doc_id AND src.active = 1
+  WHERE dl.link_type = 'wiki' AND dl.target_collection IS NULL AND (
+    substr(dl.target_ref_norm, -1) = '/' OR dl.target_ref_norm LIKE '%/.'
+    OR dl.target_ref_norm LIKE '%/..' OR dl.target_ref_norm IN ('.', '..'))`;
+
+/** A reference holding NUL, which SQLite text functions truncate at. */
+const HAS_NUL = (expr: string) => `instr(CAST(${expr} AS BLOB), x'00') > 0`;
 
 const SNAPSHOT_COLUMNS = `document_id AS documentId, collection, rel_path AS relPath,
   docid, uri, title, mirror_hash AS mirrorHash, source_hash AS sourceHash,
@@ -186,7 +202,7 @@ export function createGraphReferenceStore(db: Database): GraphReferenceStore {
           normalizeWikiName(d.relPath.split("/").pop() ?? d.relPath)
         ),
       }));
-      return db
+      const matched = db
         .query<{ sourceId: number }, [string]>(`
         WITH targets AS (
           SELECT json_extract(value, '$.collection') AS collection,
@@ -216,12 +232,15 @@ export function createGraphReferenceStore(db: Database): GraphReferenceStore {
             .map((value) => `SELECT ${lastPathSegmentExpr(value)} FROM targets`)
             .join(" UNION ")}
         ),
+        -- SQLite text functions stop at an embedded NUL, so such a
+        -- reference's segment keys are unreliable: keep it unfiltered.
         candidates AS (
-          SELECT id FROM doc_links WHERE ${linkTargetSegmentKeys(
-            "target_ref_norm"
-          )
-            .map((key) => `${key} IN (SELECT segment FROM segment_keys)`)
-            .join(" OR ")}
+          SELECT id FROM doc_links WHERE ${[
+            ...linkTargetSegmentKeys("target_ref_norm").map(
+              (key) => `${key} IN (SELECT segment FROM segment_keys)`
+            ),
+            HAS_NUL("target_ref_norm"),
+          ].join(" OR ")}
         )
         SELECT DISTINCT dl.source_doc_id AS sourceId
         FROM candidates c JOIN doc_links dl ON dl.id = c.id
@@ -243,6 +262,26 @@ export function createGraphReferenceStore(db: Database): GraphReferenceStore {
       `)
         .all(JSON.stringify(targets))
         .map((row) => row.sourceId);
+      // The workspace resolver matches a document's basename against the
+      // last segment of the normalized reference; add the sources whose
+      // normalization changes that segment. A relative one depends on the
+      // source's workspace folder, so it is always re-resolved.
+      const bases = new Set(targets.map((t) => t.wiki_base));
+      const sources = new Set(matched);
+      for (const { sourceId, ref } of db
+        .query<{ sourceId: number; ref: string }, []>(IRREGULAR_WORKSPACE_REFS)
+        .all()) {
+        if (sources.has(sourceId)) continue;
+        if (ref.startsWith("./") || ref.startsWith("../")) {
+          sources.add(sourceId);
+          continue;
+        }
+        const normalized = normalizeWorkspaceTarget(ref, "");
+        if (normalized === null) continue;
+        const segment = normalized.slice(normalized.lastIndexOf("/") + 1);
+        if (bases.has(stripWikiMdExt(segment))) sources.add(sourceId);
+      }
+      return [...sources].sort((a, b) => a - b);
     },
     docidReferenceSources(docids) {
       if (docids.length === 0) return [];

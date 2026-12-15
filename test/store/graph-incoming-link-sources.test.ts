@@ -1,7 +1,9 @@
 /**
  * `incomingLinkSources` narrows its link scan by last path segment. The
  * result must equal the unfiltered predicate for every identity and link,
- * including case, `.md`, nested-path and suffix edge cases.
+ * including case, `.md`, nested-path, suffix and embedded-NUL edge cases,
+ * plus the workspace references whose normalization changes their last
+ * segment (`target/`, `x/target/y/..`, relative `./` and `../`).
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
@@ -10,8 +12,13 @@ import type { GraphReferenceDocument } from "../../src/store/types";
 import { buildWikiMatchExpression } from "../../src/core/graph-resolver";
 import { normalizeWikiName, stripWikiMdExt } from "../../src/core/links";
 import { SqliteAdapter } from "../../src/store/sqlite/adapter";
+import { normalizeWorkspaceTarget } from "../../src/store/sqlite/workspace-link-resolver";
 
 let store: SqliteAdapter;
+const links = new Map<
+  number,
+  { ref: string; linkType: string; targetCollection?: string }
+>();
 
 const identities: GraphReferenceDocument[] = (
   [
@@ -25,6 +32,7 @@ const identities: GraphReferenceDocument[] = (
     ["notes", "q.md", ""],
     ["other", "readme.md", "README"],
     ["notes", "Ärger/ÜBER.md", "ÄRGER Plan"],
+    ["notes", "Foo.md", "Foo"],
   ] as const
 ).map(([collection, relPath, title], index) => ({
   documentId: 10_000 + index,
@@ -40,7 +48,20 @@ const identities: GraphReferenceDocument[] = (
 
 /** Every reference spelling a link could use for these identities, plus noise. */
 function references(): string[] {
-  const refs = new Set<string>(["", "/", "md", ".md", "unrelated", "z/q"]);
+  const refs = new Set<string>([
+    "",
+    "/",
+    "md",
+    ".md",
+    "unrelated",
+    "z/q",
+    ".",
+    "..",
+    "../x/..",
+    // SQLite text functions stop at NUL: `dir/foo` matches by suffix.
+    "dir/foo\u0000bar",
+    "foo\u0000",
+  ]);
   for (const { relPath, title } of identities) {
     const base = relPath.split("/").pop() ?? relPath;
     const stem = relPath.replace(/\.[^/.]+$/, "");
@@ -52,6 +73,12 @@ function references(): string[] {
       `x/${relPath}`,
       `x/${stem}`,
       `${relPath}.md`,
+      // Workspace normalization changes these references' last segment.
+      `${base}/`,
+      `x/${stem}/`,
+      `${stem}/.`,
+      `x/${stem}/y/..`,
+      `./${stem}/`,
       ...(title === null
         ? []
         : [title, title.trim(), `${title}.md`, `z/${title}`]),
@@ -163,6 +190,11 @@ beforeAll(async () => {
             "parsed"
           );
           if (!linked.ok) throw new Error(linked.error.message);
+          links.set(doc.value.id, {
+            ref,
+            linkType,
+            ...(targetCollection ? { targetCollection } : {}),
+          });
         }
 });
 
@@ -170,18 +202,78 @@ afterAll(async () => {
   await store.close();
 });
 
-test("segment-narrowed incoming link sources equal the unfiltered predicate", () => {
+/**
+ * Workspace wiki links the workspace resolver could match to a target by
+ * basename after normalizing the reference (relative ones: always).
+ */
+function workspaceNormalized(targets: GraphReferenceDocument[]): number[] {
+  const bases = new Set(
+    targets.map((d) =>
+      stripWikiMdExt(normalizeWikiName(d.relPath.split("/").pop() ?? ""))
+    )
+  );
+  const sources: number[] = [];
+  for (const [sourceId, { ref, linkType, targetCollection }] of links) {
+    if (linkType !== "wiki" || targetCollection) continue;
+    if (!/(?:\/|\/\.|\/\.\.)$|^\.\.?$/.test(ref)) continue;
+    if (ref.startsWith("./") || ref.startsWith("../")) {
+      sources.push(sourceId);
+      continue;
+    }
+    const normalized = normalizeWorkspaceTarget(ref, "");
+    if (normalized === null) continue;
+    if (bases.has(stripWikiMdExt(normalized.split("/").pop() ?? "")))
+      sources.push(sourceId);
+  }
+  return sources;
+}
+
+const expected = (targets: GraphReferenceDocument[]) =>
+  [...new Set([...unfiltered(targets), ...workspaceNormalized(targets)])].sort(
+    (a, b) => a - b
+  );
+
+test("segment-narrowed incoming link sources equal the unfiltered predicate plus workspace-normalized references", () => {
   const graph = store.graphReferenceStore();
   let matched = 0;
+  let normalized = 0;
   for (const identity of identities) {
-    const expected = unfiltered([identity]);
-    matched += expected.length;
+    const sources = expected([identity]);
+    matched += sources.length;
+    normalized += workspaceNormalized([identity]).length;
     expect({
       identity: identity.relPath,
       sources: graph.incomingLinkSources([identity]),
-    }).toEqual({ identity: identity.relPath, sources: expected });
+    }).toEqual({ identity: identity.relPath, sources });
   }
-  expect(graph.incomingLinkSources(identities)).toEqual(unfiltered(identities));
+  expect(graph.incomingLinkSources(identities)).toEqual(expected(identities));
   // The fixture exercises real matches across the branches, not only misses.
   expect(matched).toBeGreaterThan(100);
+  expect(normalized).toBeGreaterThan(10);
+});
+
+test("a NUL reference the SQLite suffix predicate matches is not filtered out", () => {
+  const foo = identities.find((d) => d.relPath === "Foo.md")!;
+  const nul = [...links]
+    .filter(([, link]) => link.ref === "dir/foo\u0000bar")
+    .map(([id]) => id);
+  const sources = store.graphReferenceStore().incomingLinkSources([foo]);
+  expect(unfiltered([foo]).some((id) => nul.includes(id))).toBe(true);
+  expect(sources.some((id) => nul.includes(id))).toBe(true);
+});
+
+test("a trailing-slash workspace reference is an incoming source of its target", () => {
+  const plan = identities.find((d) => d.relPath === "Plan.md")!;
+  const slash = [...links]
+    .filter(
+      ([, link]) =>
+        link.ref === "plan.md/" &&
+        link.linkType === "wiki" &&
+        !link.targetCollection
+    )
+    .map(([id]) => id);
+  expect(slash.length).toBeGreaterThan(0);
+  expect(unfiltered([plan]).some((id) => slash.includes(id))).toBe(false);
+  const sources = store.graphReferenceStore().incomingLinkSources([plan]);
+  for (const id of slash) expect(sources).toContain(id);
 });
