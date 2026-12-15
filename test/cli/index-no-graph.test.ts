@@ -171,6 +171,38 @@ test("--no-graph leaves the graph dirty with and without --paths-stdin; the next
     edges: [],
     state: clean,
   });
+
+  // The workspace resolver keeps a basename's leading space.
+  await mkdir(join(docs, "dir"), { recursive: true });
+  await writeFile(join(docs, "dir", " spaced.md"), "# Spaced\n");
+  await writeFile(join(docs, "f.md"), "# F\n\nSee [[dir/ spaced.md/]].\n");
+  run = gno(
+    "dir/ spaced.md\nf.md\n",
+    "index",
+    "notes",
+    "--paths-stdin",
+    "--no-embed"
+  );
+  expect(run.code).toBe(0);
+  expect((await graph()).edges).toEqual(["f.md -> dir/ spaced.md"]);
+  await safeRm(join(docs, "dir", " spaced.md"));
+  run = gno(
+    "dir/ spaced.md\n",
+    "index",
+    "notes",
+    "--paths-stdin",
+    "--no-graph",
+    "--no-embed"
+  );
+  expect(run.code).toBe(0);
+  await writeFile(join(docs, "d.md"), "# D\n\nchanged again\n");
+  run = gno("d.md\n", "index", "notes", "--paths-stdin", "--no-embed");
+  expect(run.code).toBe(0);
+  expect(await graph()).toEqual({
+    active: ["a.md", "c.md", "d.md", "e.md", "f.md"],
+    edges: [],
+    state: clean,
+  });
 });
 
 test("--no-graph is listed in gno index --help", () => {

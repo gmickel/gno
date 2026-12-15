@@ -9,7 +9,10 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import type { GraphReferenceDocument } from "../../src/store/types";
 
-import { buildWikiMatchExpression } from "../../src/core/graph-resolver";
+import {
+  buildWikiMatchExpression,
+  lastPathSegmentExpr,
+} from "../../src/core/graph-resolver";
 import { normalizeWikiName, stripWikiMdExt } from "../../src/core/links";
 import { SqliteAdapter } from "../../src/store/sqlite/adapter";
 import { normalizeWorkspaceTarget } from "../../src/store/sqlite/workspace-link-resolver";
@@ -33,6 +36,9 @@ const identities: GraphReferenceDocument[] = (
     ["other", "readme.md", "README"],
     ["notes", "Ärger/ÜBER.md", "ÄRGER Plan"],
     ["notes", "Foo.md", "Foo"],
+    // The workspace resolver keeps a leading space in a basename.
+    ["notes", "dir/ target.md", null],
+    ["notes", "Mixed/Case.MD", null],
   ] as const
 ).map(([collection, relPath, title], index) => ({
   documentId: 10_000 + index,
@@ -75,6 +81,7 @@ function references(): string[] {
       `${relPath}.md`,
       // Workspace normalization changes these references' last segment.
       `${base}/`,
+      `${relPath}/`,
       `x/${stem}/`,
       `${stem}/.`,
       `x/${stem}/y/..`,
@@ -94,7 +101,19 @@ function references(): string[] {
   return [...refs];
 }
 
-/** The predicate without the segment prefilter, as it was before it. */
+/** Workspace basenames as the resolver keys them: NFC, ASCII-lowered. */
+const wsName = (relPath: string) =>
+  (relPath.normalize("NFC").split("/").pop() ?? "").replace(/[A-Z]/g, (c) =>
+    c.toLowerCase()
+  );
+
+/** Last segments a workspace reference may have to resolve to the target. */
+const wsSegments = (relPath: string) => {
+  const name = wsName(relPath);
+  return [name, `${name}.md`, name.endsWith(".md") ? name.slice(0, -3) : name];
+};
+
+/** The predicate without the segment prefilter. */
 function unfiltered(targets: GraphReferenceDocument[]): number[] {
   const rows = targets.map((d) => ({
     collection: d.collection,
@@ -108,6 +127,7 @@ function unfiltered(targets: GraphReferenceDocument[]): number[] {
     wiki_base: stripWikiMdExt(
       normalizeWikiName(d.relPath.split("/").pop() ?? d.relPath)
     ),
+    ws_segments: wsSegments(d.relPath),
   }));
   return store
     .getRawDb()
@@ -119,7 +139,8 @@ function unfiltered(targets: GraphReferenceDocument[]): number[] {
           json_extract(value, '$.wiki_title') AS wiki_title,
           json_extract(value, '$.wiki_rel') AS wiki_rel,
           json_extract(value, '$.wiki_stem') AS wiki_stem,
-          json_extract(value, '$.wiki_base') AS wiki_base
+          json_extract(value, '$.wiki_base') AS wiki_base,
+        json_extract(value, '$.ws_segments') AS ws_segments
         FROM json_each(?)
       )
       SELECT DISTINCT dl.source_doc_id AS sourceId
@@ -134,6 +155,7 @@ function unfiltered(targets: GraphReferenceDocument[]): number[] {
           dl.target_ref_norm IN (t.wiki_base, t.wiki_base || '.md')
           OR substr(dl.target_ref_norm, -length(t.wiki_base) - 1) = '/' || t.wiki_base
           OR substr(dl.target_ref_norm, -length(t.wiki_base) - 4) = '/' || t.wiki_base || '.md'
+          OR ${lastPathSegmentExpr("dl.target_ref_norm")} IN (SELECT value FROM json_each(t.ws_segments))
         ))
         OR (dl.link_type = 'markdown' AND t.collection = src.collection AND dl.target_ref_norm = t.rel_path)
       )
@@ -207,11 +229,7 @@ afterAll(async () => {
  * basename after normalizing the reference (relative ones: always).
  */
 function workspaceNormalized(targets: GraphReferenceDocument[]): number[] {
-  const bases = new Set(
-    targets.map((d) =>
-      stripWikiMdExt(normalizeWikiName(d.relPath.split("/").pop() ?? ""))
-    )
-  );
+  const segments = new Set(targets.flatMap((d) => wsSegments(d.relPath)));
   const sources: number[] = [];
   for (const [sourceId, { ref, linkType, targetCollection }] of links) {
     if (linkType !== "wiki" || targetCollection) continue;
@@ -222,8 +240,7 @@ function workspaceNormalized(targets: GraphReferenceDocument[]): number[] {
     }
     const normalized = normalizeWorkspaceTarget(ref, "");
     if (normalized === null) continue;
-    if (bases.has(stripWikiMdExt(normalized.split("/").pop() ?? "")))
-      sources.push(sourceId);
+    if (segments.has(normalized.split("/").pop() ?? "")) sources.push(sourceId);
   }
   return sources;
 }
@@ -260,6 +277,26 @@ test("a NUL reference the SQLite suffix predicate matches is not filtered out", 
   const sources = store.graphReferenceStore().incomingLinkSources([foo]);
   expect(unfiltered([foo]).some((id) => nul.includes(id))).toBe(true);
   expect(sources.some((id) => nul.includes(id))).toBe(true);
+});
+
+test("workspace references to a basename with a leading space are incoming sources", () => {
+  const spaced = identities.find((d) => d.relPath === "dir/ target.md")!;
+  const sources = store.graphReferenceStore().incomingLinkSources([spaced]);
+  for (const ref of [
+    "dir/ target.md",
+    " target",
+    "dir/ target.md/",
+    "x/dir/ target/",
+  ]) {
+    const ids = [...links]
+      .filter(
+        ([, link]) =>
+          link.ref === ref && link.linkType === "wiki" && !link.targetCollection
+      )
+      .map(([id]) => id);
+    expect({ ref, found: ids.length > 0 }).toEqual({ ref, found: true });
+    for (const id of ids) expect(sources).toContain(id);
+  }
 });
 
 test("a trailing-slash workspace reference is an incoming source of its target", () => {

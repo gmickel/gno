@@ -29,6 +29,20 @@ const IRREGULAR_WORKSPACE_REFS = `SELECT DISTINCT dl.source_doc_id AS sourceId,
     substr(dl.target_ref_norm, -1) = '/' OR dl.target_ref_norm LIKE '%/.'
     OR dl.target_ref_norm LIKE '%/..' OR dl.target_ref_norm IN ('.', '..'))`;
 
+/**
+ * The last segments a workspace reference can have when the workspace
+ * resolver matches it to this document: it compares the ASCII-lowered NFC
+ * basename (spaces kept) with the reference's last segment, with or without
+ * `.md`.
+ */
+const workspaceSegments = (relPath: string): string[] => {
+  const name = (relPath.normalize("NFC").split("/").pop() ?? "").replace(
+    /[A-Z]+/g,
+    (match) => match.toLowerCase()
+  );
+  return [name, `${name}.md`, name.endsWith(".md") ? name.slice(0, -3) : name];
+};
+
 /** A reference holding NUL, which SQLite text functions truncate at. */
 const HAS_NUL = (expr: string) => `instr(CAST(${expr} AS BLOB), x'00') > 0`;
 
@@ -201,6 +215,7 @@ export function createGraphReferenceStore(db: Database): GraphReferenceStore {
         wiki_base: stripWikiMdExt(
           normalizeWikiName(d.relPath.split("/").pop() ?? d.relPath)
         ),
+        ws_segments: workspaceSegments(d.relPath),
       }));
       const matched = db
         .query<{ sourceId: number }, [string]>(`
@@ -211,7 +226,8 @@ export function createGraphReferenceStore(db: Database): GraphReferenceStore {
             json_extract(value, '$.wiki_title') AS wiki_title,
             json_extract(value, '$.wiki_rel') AS wiki_rel,
             json_extract(value, '$.wiki_stem') AS wiki_stem,
-            json_extract(value, '$.wiki_base') AS wiki_base
+            json_extract(value, '$.wiki_base') AS wiki_base,
+            json_extract(value, '$.ws_segments') AS ws_segments
           FROM json_each(?)
         ),
         -- Each branch below compares the reference (as stored, without or
@@ -231,6 +247,7 @@ export function createGraphReferenceStore(db: Database): GraphReferenceStore {
           ]
             .map((value) => `SELECT ${lastPathSegmentExpr(value)} FROM targets`)
             .join(" UNION ")}
+          UNION SELECT s.value FROM targets, json_each(targets.ws_segments) s
         ),
         -- SQLite text functions stop at an embedded NUL, so such a
         -- reference's segment keys are unreliable: keep it unfiltered.
@@ -255,6 +272,7 @@ export function createGraphReferenceStore(db: Database): GraphReferenceStore {
             dl.target_ref_norm IN (t.wiki_base, t.wiki_base || '.md')
             OR substr(dl.target_ref_norm, -length(t.wiki_base) - 1) = '/' || t.wiki_base
             OR substr(dl.target_ref_norm, -length(t.wiki_base) - 4) = '/' || t.wiki_base || '.md'
+            OR ${lastPathSegmentExpr("dl.target_ref_norm")} IN (SELECT value FROM json_each(t.ws_segments))
           ))
           OR (dl.link_type = 'markdown' AND t.collection = src.collection AND dl.target_ref_norm = t.rel_path)
         )
@@ -266,7 +284,7 @@ export function createGraphReferenceStore(db: Database): GraphReferenceStore {
       // last segment of the normalized reference; add the sources whose
       // normalization changes that segment. A relative one depends on the
       // source's workspace folder, so it is always re-resolved.
-      const bases = new Set(targets.map((t) => t.wiki_base));
+      const segments = new Set(targets.flatMap((t) => t.ws_segments));
       const sources = new Set(matched);
       for (const { sourceId, ref } of db
         .query<{ sourceId: number; ref: string }, []>(IRREGULAR_WORKSPACE_REFS)
@@ -279,7 +297,7 @@ export function createGraphReferenceStore(db: Database): GraphReferenceStore {
         const normalized = normalizeWorkspaceTarget(ref, "");
         if (normalized === null) continue;
         const segment = normalized.slice(normalized.lastIndexOf("/") + 1);
-        if (bases.has(stripWikiMdExt(segment))) sources.add(sourceId);
+        if (segments.has(segment)) sources.add(sourceId);
       }
       return [...sources].sort((a, b) => a - b);
     },

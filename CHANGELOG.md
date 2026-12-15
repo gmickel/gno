@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Removing or renaming a note now also drops or re-resolves workspace wiki links that name it with a spelling the link resolver normalizes, such as `[[note/]]` or `[[folder/note/sub/..]]`. Before, a full `gno index` or `gno update` that removed the note left such a link's graph edge pointing at it.
+- Removing or renaming a note now also drops or re-resolves workspace wiki links that name it with a spelling the link resolver normalizes, such as `[[note/]]`, `[[folder/note/sub/..]]`, or a path to a file whose name starts with a space. Before, a full `gno index` or `gno update` that removed the note left such a link's graph edge pointing at it.
 
 ## [2.20.0] - 2026-12-14
 
