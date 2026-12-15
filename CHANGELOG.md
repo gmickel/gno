@@ -7,14 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.21.0] - 2026-12-15
+
+Thanks to @DanielKillenberger for contributing the graph indexing changes in #380.
+
 ### Added
 
-- `gno index --no-graph` skips the typed-edge graph projection, and the backlink lookups that feed it, for one run. Documents, chunks and parsed links still update; the graph stays marked dirty, and the next `gno index` or `gno update` without the flag reconciles every document changed in between.
+- `gno index --no-graph` defers building typed graph edges and skips the associated backlink lookups for one run. GNO still updates documents, chunks and parsed links. The graph stays marked dirty until the next `gno index` without the flag or `gno update` reconciles all pending changes.
 
 ### Changed
 
-- Incremental graph projection no longer loads every document and the whole reference inventory when nothing needs workspace-wide resolution (no `graphHints`, no stored frontmatter relations, and no changed document declaring relations). It plans from the documents whose inventory snapshot drifted and the sources linking to them, so a targeted `gno index --paths-stdin` scales with the changed paths instead of the index; the full-inventory projection still runs, unchanged, whenever relations or hints are involved.
-- Link resolution for large target sets now keeps only the documents the targets can match instead of refusing indexes above 100,000 active documents. Above that size, graph projection previously fell back to a SQL join of every target with every document.
+- GNO can now plan incremental graph updates from changed documents and the sources linking to them. It still loads the full inventory when you configure `graphHints`, when the index contains frontmatter relations or when a changed document declares relations. The final check still covers the whole index.
+- When resolving links in bulk, GNO scans active documents and keeps only those that could match a target. The 100,000-document limit now applies to those candidates. If more qualify, GNO falls back to SQL batches.
 - Finding the sources that link to added, removed or renamed documents now narrows the link scan by last path segment first, instead of evaluating every link against every changed document.
 
 ### Fixed
@@ -3175,7 +3179,8 @@ Re-release of 1.0.2 with a CHANGELOG formatting fix so the Publish workflow's
 | 0.4.0   | 2026-01-01 | Web UI and REST API                        |
 | 0.1.0   | 2025-12-30 | Initial release with full search pipeline  |
 
-[Unreleased]: https://github.com/gmickel/gno/compare/v2.20.0...HEAD
+[Unreleased]: https://github.com/gmickel/gno/compare/v2.21.0...HEAD
+[2.21.0]: https://github.com/gmickel/gno/compare/v2.20.0...v2.21.0
 [2.20.0]: https://github.com/gmickel/gno/compare/v2.19.0...v2.20.0
 [2.19.0]: https://github.com/gmickel/gno/compare/v2.18.1...v2.19.0
 [2.18.1]: https://github.com/gmickel/gno/compare/v2.18.0...v2.18.1

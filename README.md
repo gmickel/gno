@@ -139,11 +139,13 @@ See the [guide](docs/COMPILED-CONTEXT.md).
 
 <!-- public-truth:current-version -->
 
-> Current source version: **v2.20.0**. See [CHANGELOG.md](./CHANGELOG.md).
+> Current source version: **v2.21.0**. See [CHANGELOG.md](./CHANGELOG.md).
 
 <!-- /public-truth -->
 
 > Full release history: [CHANGELOG.md](./CHANGELOG.md)
+
+- **Defer graph updates** (v2.21.0). Run [`gno index notes --no-graph`](docs/CLI.md#gno-index) to update documents, chunks and parsed links while leaving typed graph edges for later. The next `gno index` without the flag or `gno update` catches up on all pending changes.
 
 - **Reindex files from stdin** (v2.20.0). Pipe one file path per line to [`gno index notes --paths-stdin`](docs/CLI.md#gno-index) to update more than 256 files without reindexing the whole collection.
 
