@@ -207,7 +207,11 @@ export interface SyncOptions {
   contentTypeRules?: NormalizedContentTypeRule[];
   /** Stable hash of metadata-affecting rules, used for re-derivation. */
   contentTypeRulesFingerprint?: string;
-  /** Internal orchestration flag: defer graph projection to an outer sync. */
+  /**
+   * `false` skips typed-edge graph projection (an outer sync projects later, or
+   * `gno index --no-graph`). Document changes leave the graph state dirty, so
+   * the next projecting sync reconciles them.
+   */
   projectTypedEdges?: boolean;
   /**
    * Optional run-level override for source availability (`any` | `local`).

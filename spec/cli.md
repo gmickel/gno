@@ -1419,7 +1419,7 @@ Build or update the index end-to-end (update + embed).
 **Synopsis:**
 
 ```bash
-gno index [collection] [--path <path...>] [--paths-stdin] [--no-embed] [--models-pull] [--git-pull] [--json] [--yes] [--lock-wait <duration>] [--no-wait]
+gno index [collection] [--path <path...>] [--paths-stdin] [--no-embed] [--no-graph] [--models-pull] [--git-pull] [--json] [--yes] [--lock-wait <duration>] [--no-wait]
 ```
 
 **Options:**
@@ -1429,6 +1429,7 @@ gno index [collection] [--path <path...>] [--paths-stdin] [--no-embed] [--models
 | `--path <path...>` | string[] | Reindex only these files of the collection (relative to its root, or absolute inside it); at most 256, not directories; requires a collection, not combinable with `--git-pull` |
 | `--paths-stdin` | boolean | Read newline-delimited file paths of the collection from stdin (blank/whitespace-only lines ignored, leading/trailing spaces in filenames preserved, deduplicated; combinable with `--path`; no 256-path cap for large incremental batches); requires a collection, not combinable with `--git-pull` |
 | `--no-embed` | boolean | Run ingestion only, skip embedding |
+| `--no-graph` | boolean | Skip the typed-edge graph projection (and the backlink lookups that feed it); the next graph-enabled sync reconciles every change made meanwhile |
 | `--models-pull` | boolean | Download models if missing (prompts unless `--yes`) |
 | `--git-pull` | boolean | Run `git pull` in git repositories |
 | `--json` | boolean | Emit the complete deterministic sync and embedding result on stdout |
@@ -1440,6 +1441,7 @@ gno index [collection] [--path <path...>] [--paths-stdin] [--no-embed] [--models
 
 - Runs two separable stages: `lexical` (`update`) then `embed`
 - With `--no-embed`, runs the `lexical` stage only (embed stage `skipped`)
+- With `--no-graph`, the `lexical` stage updates documents, chunks and parsed links but does not project typed graph edges; the graph projection state stays dirty, so the next `gno index`/`gno update` without `--no-graph` (whole collection or `--path`/`--paths-stdin`) reconciles every document changed in between
 - With `--path` or `--paths-stdin`, the `lexical` stage re-reads only the listed files (in batched SQLite transactions) and marks a listed file that no longer exists inactive; the collection's update command does not run. Combining `--path` and `--paths-stdin` merges and deduplicates both lists without the 256-path CLI cap. A path outside the collection root (including through a symlink), an empty path list, `--path`/`--paths-stdin` without a collection, or with `--git-pull` exits 1 (`VALIDATION`) before anything is written
 - Waits by default for the shared write lease; `--no-wait` fails immediately with exit 4
 

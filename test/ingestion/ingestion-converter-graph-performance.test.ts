@@ -689,9 +689,8 @@ describe("R4: sync single-read, preloaded state, batching, and unchanged syncPat
       );
       store.getBacklinksForDoc = () =>
         Promise.resolve(err("QUERY_FAILED", "injected backlink failure"));
-      const res = await sync.syncPaths(collection, store, ["note.md"], {
-        projectTypedEdges: false,
-      });
+      // Projection sources are collected only when the sync projects the graph.
+      const res = await sync.syncPaths(collection, store, ["note.md"]);
       expect(res.files?.[0]?.status).toBe("error");
       expect(res.files?.[0]?.errorCode).toBe("QUERY_FAILED");
 
@@ -1223,7 +1222,8 @@ describe("R7: incremental graph reconciliation", () => {
       });
       const bodyErrors = await projectGraph(spiedStore, {});
       expect(bodyErrors).toEqual([]);
-      expect(listIdentitiesCalls).toBe(1);
+      // No relations or graph hints: planned from the inventory delta alone.
+      expect(listIdentitiesCalls).toBe(0);
       expect(listDocsCalls).toBe(0);
       expect(incomingLinkCalls).toBe(0);
 
@@ -1240,7 +1240,7 @@ describe("R7: incremental graph reconciliation", () => {
       });
       const titleErrors = await projectGraph(spiedStore, {});
       expect(titleErrors).toEqual([]);
-      expect(listIdentitiesCalls).toBe(1);
+      expect(listIdentitiesCalls).toBe(0);
       expect(listDocsCalls).toBe(0);
       expect(incomingLinkCalls).toBeGreaterThan(0);
 

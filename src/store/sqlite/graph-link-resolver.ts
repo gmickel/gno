@@ -538,6 +538,19 @@ function resolveCollectionScopedTargets(
   ) {
     const bulkResults = resolveGraphLinkTargetsBulk(db, uniqueTargets);
     if (bulkResults) {
+      // SQLite text functions stop at an embedded NUL, which the bulk lookup
+      // keys do not; keep the SQL resolver's answer for those references.
+      const nulIndexes = uniqueTargets.flatMap((target, index) =>
+        target.targetRefNorm.includes("\0") ? [index] : []
+      );
+      if (nulIndexes.length > 0) {
+        const sqlResults = resolveGraphLinkTargetsSql(
+          db,
+          nulIndexes.map((index) => uniqueTargets[index]!)
+        );
+        for (const [position, index] of nulIndexes.entries())
+          bulkResults[index] = sqlResults[position] ?? null;
+      }
       return originalToUniqueIndex.map(
         (uniqueIndex) => bulkResults[uniqueIndex] ?? null
       );

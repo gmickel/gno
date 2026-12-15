@@ -26,6 +26,28 @@ function wikiTargetExpressions(targetRefExpr: string): {
   return { targetBaseExpr, targetMdExpr: `${targetBaseExpr} || '.md'` };
 }
 
+/**
+ * Text after the last `/` of a value (the whole value when it has none).
+ * `rtrim` strips the trailing non-slash characters, leaving the prefix through
+ * the last `/`, which occurs in the value only at its start.
+ */
+export const lastPathSegmentExpr = (valueExpr: string): string =>
+  `replace(${valueExpr}, rtrim(${valueExpr}, replace(${valueExpr}, '/', '')), '')`;
+
+/**
+ * Last-segment keys of a link reference. When `buildWikiMatchExpression`
+ * matches a document value, or the reference equals or path-ends with a value
+ * (`x` = `y`, or `x` ends with `/y`), both sides have the same last segment;
+ * every compared form of the reference (as stored, without `.md`, with
+ * `.md`) has one of these last segments, so a value whose last segment is
+ * none of them cannot match the reference.
+ */
+export function linkTargetSegmentKeys(targetRefExpr: string): string[] {
+  const { targetBaseExpr } = wikiTargetExpressions(targetRefExpr);
+  const base = lastPathSegmentExpr(`(${targetBaseExpr})`);
+  return [lastPathSegmentExpr(targetRefExpr), base, `${base} || '.md'`];
+}
+
 export function buildWikiMatchExpression(
   alias: string,
   targetRefExpr: string
