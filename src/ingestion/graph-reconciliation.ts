@@ -3,8 +3,10 @@ import type {
   DocEdgeInput,
   DocumentRow,
   GraphDocumentIdentity,
+  GraphFrontmatterReference,
   GraphReferenceDocument,
   GraphReferenceInventory,
+  GraphReferenceStore,
   StorePort,
 } from "../store/types";
 import type { SyncOptions } from "./types";
@@ -190,8 +192,318 @@ function relationResolver(
   };
 }
 
-/** Changed identities per incoming-link lookup (one statement each). */
-const INCOMING_LINK_CHUNK = 8;
+type Resolve = ReturnType<typeof relationResolver>;
+type Slicer = ReturnType<typeof createTimeSlicer>;
+
+/**
+ * Changed identities per incoming-link lookup (one statement each). A lookup
+ * scans the links once by last path segment, then matches only the links that
+ * share one with these identities, so it costs about links + candidates x
+ * identities.
+ */
+const INCOMING_LINK_CHUNK = 128;
+
+/**
+ * Sources whose typed edges may change: the drifted identities between the
+ * active documents (`current`) and their prior snapshots (`previous`), and the
+ * sources whose parsed links or frontmatter references can address them.
+ * Both lists must hold every drifted identity. Unchanged ones may be omitted
+ * only while no frontmatter reference is stored: the reference branches read
+ * `current` as the whole active set, and select nothing without references.
+ * `undefined` asks for a full rebuild: the inputs changed without a changed
+ * identity to locate them by.
+ */
+async function affectedSources(
+  graph: GraphReferenceStore,
+  current: readonly GraphReferenceDocument[],
+  previous: readonly GraphReferenceInventory[],
+  requestedSources: Set<number> | undefined,
+  dirty: boolean,
+  resolvers: { current: () => Resolve; previous: () => Resolve },
+  slicer: Slicer
+): Promise<Set<number> | undefined> {
+  const currentById = new Map(current.map((doc) => [doc.documentId, doc]));
+  const previousById = new Map(
+    previous.map((row) => [row.document.documentId, row])
+  );
+  const selected = new Set(requestedSources);
+  let anyChanged = false;
+  const linkAddressableIdentities: GraphReferenceDocument[] = [];
+  let uriOrLinkTargetChanged = false;
+  const changedDocids = new Set<string>();
+  for (const doc of current) {
+    const old = previousById.get(doc.documentId)?.document;
+    if (!old || !sameIdentity(old, doc)) {
+      anyChanged = true;
+      selected.add(doc.documentId);
+      if (!old) {
+        linkAddressableIdentities.push(doc);
+        uriOrLinkTargetChanged = true;
+      } else {
+        if (!sameLinkAddressableIdentity(old, doc)) {
+          linkAddressableIdentities.push(old, doc);
+          uriOrLinkTargetChanged = true;
+        }
+        if (old.uri !== doc.uri) {
+          uriOrLinkTargetChanged = true;
+        }
+        if (old.docid !== doc.docid) {
+          changedDocids.add(old.docid);
+          changedDocids.add(doc.docid);
+        }
+      }
+    }
+  }
+  for (const row of previous) {
+    if (!currentById.has(row.document.documentId)) {
+      anyChanged = true;
+      linkAddressableIdentities.push(row.document);
+      uriOrLinkTargetChanged = true;
+      selected.add(row.document.documentId);
+    }
+  }
+  // Input mutation without a changed identity can be a direct parsed-link edit.
+  // No durable per-source link journal exists; conservatively rebuild in that case.
+  if (!anyChanged && dirty) return undefined;
+  if (linkAddressableIdentities.length > 0) {
+    // A statement cannot yield; chunk the identities for event-loop turns.
+    for (
+      let i = 0;
+      i < linkAddressableIdentities.length;
+      i += INCOMING_LINK_CHUNK
+    ) {
+      await slicer.maybeYield();
+      for (const id of graph.incomingLinkSources(
+        linkAddressableIdentities.slice(i, i + INCOMING_LINK_CHUNK)
+      ))
+        selected.add(id);
+    }
+  }
+  if (uriOrLinkTargetChanged) {
+    let resolveOld: Resolve | undefined;
+    let resolve: Resolve | undefined;
+    for (const row of previous) {
+      const source = currentById.get(row.document.documentId);
+      if (!source || selected.has(source.documentId)) continue;
+      if (row.references.length === 0) continue;
+      resolveOld ??= resolvers.previous();
+      resolve ??= resolvers.current();
+      if (
+        row.references.some(
+          (ref) =>
+            resolveOld!(row.document, ref.target)?.documentId !==
+            resolve!(source, ref.target)?.documentId
+        )
+      )
+        selected.add(source.documentId);
+    }
+  } else if (changedDocids.size > 0) {
+    // Body-only edits change content-derived docid without altering
+    // collection/relPath/uri/title; only explicit `#docid` frontmatter
+    // relations can be affected. Query those directly without scanning
+    // every prior inventory row or rebuilding resolveOld.
+    if (typeof graph.docidReferenceSources === "function") {
+      for (const sourceId of graph.docidReferenceSources([...changedDocids])) {
+        if (currentById.has(sourceId)) {
+          selected.add(sourceId);
+        }
+      }
+    } else {
+      for (const row of previous) {
+        if (row.references.length === 0) continue;
+        const source = currentById.get(row.document.documentId);
+        if (!source || selected.has(source.documentId)) continue;
+        if (
+          row.references.some(
+            (ref) =>
+              ref.target.includes("#") &&
+              changedDocids.has(normalizeRelationTarget(ref.target))
+          )
+        ) {
+          selected.add(source.documentId);
+        }
+      }
+    }
+  }
+  return selected;
+}
+
+/** What one projection writes, computed before its transaction begins. */
+interface ProjectionPlan {
+  /** Documents to project, in id order; inactive ones have their edges cleared. */
+  targets: GraphDocumentIdentity[];
+  /** Snapshot of every active target. */
+  snapshots: ReadonlyMap<number, GraphReferenceDocument>;
+  /** Prior inventory, reused while a target's hashes are unchanged. */
+  cached?: ReadonlyMap<number, GraphReferenceInventory>;
+  /** References already parsed while planning. */
+  parsed?: ReadonlyMap<number, GraphFrontmatterReference[]>;
+  /** Workspace-wide relation resolver, built on first use. */
+  resolve: () => Resolve;
+}
+
+type ReadReferences =
+  | { references: GraphFrontmatterReference[] }
+  | { error: { code: string; message: string } };
+
+/** Raw frontmatter relations of a document's current content. */
+async function readReferences(
+  store: StorePort,
+  doc: Pick<GraphReferenceDocument, "mirrorHash">
+): Promise<ReadReferences> {
+  const references: GraphFrontmatterReference[] = [];
+  if (!doc.mirrorHash) return { references };
+  const content = await store.getContent(doc.mirrorHash);
+  if (!content.ok || content.value === null)
+    return {
+      error: {
+        code: "QUERY_FAILED",
+        message: content.ok
+          ? "Missing graph source content"
+          : content.error.message,
+      },
+    };
+  const relations = parseFrontmatter(content.value).metadata.relations;
+  if (isRelationMap(relations)) {
+    for (const [rawType, refs] of Object.entries(relations)) {
+      const edgeType = normalizeRelationEdgeType(rawType);
+      if (EDGE_TYPE.test(edgeType)) {
+        for (const target of refs) references.push({ edgeType, target });
+      }
+    }
+  }
+  return { references };
+}
+
+const unresolvable = (): Resolve => {
+  throw new Error("Targeted graph projection cannot resolve references");
+};
+
+/**
+ * Incremental plan that never loads the whole document set. It applies when
+ * nothing needs workspace-wide resolution: no configured graph hints, no
+ * stored frontmatter reference, and no affected source declaring relations.
+ * The full-inventory closure then resolves nothing in memory, so it reduces
+ * to the SQL inventory delta, the parsed-link incoming lookup and the affected
+ * sources' own rows. `undefined` defers to the full-inventory plan, which
+ * stays the repair oracle.
+ */
+async function targetedPlan(
+  store: StorePort,
+  graph: GraphReferenceStore,
+  requestedSources: Set<number> | undefined,
+  dirty: boolean,
+  slicer: Slicer
+): Promise<ProjectionPlan | undefined> {
+  if (
+    !graph.inventoryDelta ||
+    !graph.readInventoryFor ||
+    !graph.documentIdentities ||
+    graph.hasFrontmatterReferences?.() !== false
+  )
+    return;
+  const delta = graph.inventoryDelta();
+  // Only a drifted snapshot needs its content parsed: every other target's
+  // hashes match its snapshot, whose stored reference list is empty.
+  const parsed = new Map<number, GraphFrontmatterReference[]>();
+  for (const doc of delta.current) {
+    await slicer.maybeYield();
+    const read = await readReferences(store, doc);
+    // Relations resolve workspace-wide, and the full plan reports read errors.
+    if ("error" in read || read.references.length > 0) return;
+    parsed.set(doc.documentId, read.references);
+  }
+  const selected = await affectedSources(
+    graph,
+    delta.current,
+    delta.previous,
+    requestedSources,
+    dirty,
+    { current: unresolvable, previous: unresolvable },
+    slicer
+  );
+  if (!selected) return;
+  const ids = [...selected];
+  const targets = graph.documentIdentities(ids);
+  const cached = new Map(
+    graph.readInventoryFor(ids).map((row) => [row.document.documentId, row])
+  );
+  const snapshots = new Map<number, GraphReferenceDocument>();
+  for (const doc of targets) {
+    if (!doc.active) continue;
+    snapshots.set(doc.documentId, toReferenceDocument(doc));
+    const prior = cached.get(doc.documentId)?.document;
+    const unchanged =
+      prior !== undefined &&
+      prior.mirrorHash === doc.mirrorHash &&
+      prior.sourceHash === doc.sourceHash;
+    // A document that drifted after the delta was read: defer to the full plan.
+    if (!(unchanged || parsed.has(doc.documentId))) return;
+  }
+  return { targets, snapshots, cached, parsed, resolve: unresolvable };
+}
+
+/** Plan over every document and the whole prior inventory. */
+async function fullInventoryPlan(
+  store: StorePort,
+  graph: GraphReferenceStore | undefined,
+  memberships: ReturnType<typeof membershipsFromCollectionRows>,
+  incremental: { requestedSources?: Set<number>; dirty: boolean } | undefined,
+  slicer: Slicer
+): Promise<ProjectionPlan> {
+  let allDocs: GraphDocumentIdentity[];
+  if (typeof store.listGraphDocumentIdentities === "function") {
+    const identitiesResult = await store.listGraphDocumentIdentities();
+    if (!identitiesResult.ok) throw new Error(identitiesResult.error.message);
+    allDocs = identitiesResult.value;
+  } else {
+    const documents = await store.listDocuments();
+    if (!documents.ok) throw new Error(documents.error.message);
+    allDocs = documents.value.map(identity);
+  }
+  const current: GraphReferenceDocument[] = [];
+  const currentById = new Map<number, GraphReferenceDocument>();
+  for (const doc of allDocs) {
+    if (!doc.active) continue;
+    const refDoc = toReferenceDocument(doc);
+    current.push(refDoc);
+    currentById.set(refDoc.documentId, refDoc);
+  }
+  // Read before begin: a new version/config deliberately resets the old inventory.
+  const previous = graph?.readInventory() ?? [];
+  let resolve: Resolve | undefined;
+  const resolveCurrent = () =>
+    (resolve ??= relationResolver(current, memberships));
+  const selected =
+    incremental && graph
+      ? await affectedSources(
+          graph,
+          current,
+          previous,
+          incremental.requestedSources,
+          incremental.dirty,
+          {
+            current: resolveCurrent,
+            previous: () =>
+              relationResolver(
+                previous.map((row) => row.document),
+                memberships
+              ),
+          },
+          slicer
+        )
+      : undefined;
+  return {
+    targets: selected
+      ? allDocs.filter((doc) => selected.has(doc.documentId))
+      : allDocs,
+    snapshots: currentById,
+    cached: selected
+      ? new Map(previous.map((row) => [row.document.documentId, row]))
+      : undefined,
+    resolve: resolveCurrent,
+  };
+}
 
 export async function projectGraph(
   store: StorePort,
@@ -231,24 +543,6 @@ export async function projectGraph(
     }
     const state = graph?.state(VERSION, fingerprint);
     if (!forceFull && state?.complete) return [];
-    let allDocs: GraphDocumentIdentity[];
-    if (typeof store.listGraphDocumentIdentities === "function") {
-      const identitiesResult = await store.listGraphDocumentIdentities();
-      if (!identitiesResult.ok) throw new Error(identitiesResult.error.message);
-      allDocs = identitiesResult.value;
-    } else {
-      const documents = await store.listDocuments();
-      if (!documents.ok) throw new Error(documents.error.message);
-      allDocs = documents.value.map(identity);
-    }
-    const current: GraphReferenceDocument[] = [];
-    const currentById = new Map<number, GraphReferenceDocument>();
-    for (const doc of allDocs) {
-      if (!doc.active) continue;
-      const refDoc = toReferenceDocument(doc);
-      current.push(refDoc);
-      currentById.set(refDoc.documentId, refDoc);
-    }
     // Pre-index content-type graph hints once; record the FIRST occurrence of
     // every rule ID (including null when its hint is absent/invalid) so later
     // duplicate IDs never override the first rule's precedence.
@@ -261,11 +555,6 @@ export async function projectGraph(
         hint && EDGE_TYPE.test(hint) ? hint : null
       );
     }
-    // Read before begin: a new version/config deliberately resets the old inventory.
-    const previous = graph?.readInventory() ?? [];
-    const previousById = new Map(
-      previous.map((row) => [row.document.documentId, row])
-    );
     const full =
       forceFull ||
       !graph ||
@@ -281,121 +570,31 @@ export async function projectGraph(
       else if (state.configFingerprint !== fingerprint)
         options.onGraphRebuild?.("collections-changed");
     }
-    const resolve = relationResolver(current, memberships);
-    let selected: Set<number> | undefined;
-    if (!full && graph) {
-      selected = new Set(requestedSources);
-      let anyChanged = false;
-      const linkAddressableIdentities: GraphReferenceDocument[] = [];
-      let uriOrLinkTargetChanged = false;
-      const changedDocids = new Set<string>();
-      for (const doc of current) {
-        const old = previousById.get(doc.documentId)?.document;
-        if (!old || !sameIdentity(old, doc)) {
-          anyChanged = true;
-          selected.add(doc.documentId);
-          if (!old) {
-            linkAddressableIdentities.push(doc);
-            uriOrLinkTargetChanged = true;
-          } else {
-            if (!sameLinkAddressableIdentity(old, doc)) {
-              linkAddressableIdentities.push(old, doc);
-              uriOrLinkTargetChanged = true;
-            }
-            if (old.uri !== doc.uri) {
-              uriOrLinkTargetChanged = true;
-            }
-            if (old.docid !== doc.docid) {
-              changedDocids.add(old.docid);
-              changedDocids.add(doc.docid);
-            }
-          }
-        }
-      }
-      for (const row of previous) {
-        if (!currentById.has(row.document.documentId)) {
-          anyChanged = true;
-          linkAddressableIdentities.push(row.document);
-          uriOrLinkTargetChanged = true;
-          selected.add(row.document.documentId);
-        }
-      }
-      // Input mutation without a changed identity can be a direct parsed-link edit.
-      // No durable per-source link journal exists; conservatively rebuild in that case.
-      if (!anyChanged && state.dirty) selected = undefined;
-      else {
-        if (linkAddressableIdentities.length > 0) {
-          // One statement over every changed link-addressable identity scales
-          // with links x targets and cannot yield; chunk it for event-loop turns.
-          for (
-            let i = 0;
-            i < linkAddressableIdentities.length;
-            i += INCOMING_LINK_CHUNK
-          ) {
-            await slicer.maybeYield();
-            for (const id of graph.incomingLinkSources(
-              linkAddressableIdentities.slice(i, i + INCOMING_LINK_CHUNK)
-            ))
-              selected.add(id);
-          }
-        }
-        if (uriOrLinkTargetChanged) {
-          const resolveOld = relationResolver(
-            previous.map((row) => row.document),
-            memberships
-          );
-          for (const row of previous) {
-            const source = currentById.get(row.document.documentId);
-            if (!source || selected.has(source.documentId)) continue;
-            if (
-              row.references.some(
-                (ref) =>
-                  resolveOld(row.document, ref.target)?.documentId !==
-                  resolve(source, ref.target)?.documentId
-              )
-            )
-              selected.add(source.documentId);
-          }
-        } else if (changedDocids.size > 0) {
-          // Body-only edits change content-derived docid without altering
-          // collection/relPath/uri/title; only explicit `#docid` frontmatter
-          // relations can be affected. Query those directly without scanning
-          // every prior inventory row or rebuilding resolveOld.
-          if (typeof graph.docidReferenceSources === "function") {
-            for (const sourceId of graph.docidReferenceSources([
-              ...changedDocids,
-            ])) {
-              if (currentById.has(sourceId)) {
-                selected.add(sourceId);
-              }
-            }
-          } else {
-            for (const row of previous) {
-              if (row.references.length === 0) continue;
-              const source = currentById.get(row.document.documentId);
-              if (!source || selected.has(source.documentId)) continue;
-              if (
-                row.references.some(
-                  (ref) =>
-                    ref.target.includes("#") &&
-                    changedDocids.has(normalizeRelationTarget(ref.target))
-                )
-              ) {
-                selected.add(source.documentId);
-              }
-            }
-          }
-        }
-      }
-    }
+    // Configured graph hints resolve every hinted source's links in memory.
+    const hasGraphHints = [...graphHintsByContentType.values()].some(Boolean);
+    const plan =
+      (!full && graph && state && !hasGraphHints
+        ? await targetedPlan(
+            store,
+            graph,
+            requestedSources,
+            state.dirty,
+            slicer
+          )
+        : undefined) ??
+      (await fullInventoryPlan(
+        store,
+        graph,
+        memberships,
+        !full && state ? { requestedSources, dirty: state.dirty } : undefined,
+        slicer
+      ));
     // Persist interruption authority before starting the projection transaction.
     const epoch = graph?.begin(VERSION, fingerprint);
     if (state && epoch !== state.epoch + 1)
       throw new Error("Graph inputs changed while computing affected sources");
     const work = async () => {
-      const targets = selected
-        ? allDocs.filter((doc) => selected.has(doc.documentId))
-        : allDocs;
+      const { targets } = plan;
       // Configured sources get their final sets below. Applying defaults first
       // would delete/recreate an unchanged configured edge on every repair pass.
       const defaults = targets.filter((doc) => {
@@ -424,45 +623,28 @@ export async function projectGraph(
             errors.push({ relPath: doc.relPath, ...cleared.error });
           continue;
         }
-        const snapshot = currentById.get(doc.documentId)!;
-        const cached = selected ? previousById.get(doc.documentId) : undefined;
-        let references: GraphReferenceInventory["references"];
-        if (
+        const snapshot = plan.snapshots.get(doc.documentId)!;
+        const cached = plan.cached?.get(doc.documentId);
+        let references = plan.parsed?.get(doc.documentId);
+        if (references) {
+          // Parsed while planning.
+        } else if (
           cached &&
           cached.document.mirrorHash === doc.mirrorHash &&
           cached.document.sourceHash === doc.sourceHash
         )
           references = cached.references;
         else {
-          references = [];
-          if (doc.mirrorHash) {
-            const content = await store.getContent(doc.mirrorHash);
-            if (!content.ok || content.value === null) {
-              errors.push({
-                relPath: doc.relPath,
-                code: "QUERY_FAILED",
-                message: content.ok
-                  ? "Missing graph source content"
-                  : content.error.message,
-              });
-              continue;
-            }
-            const relations = parseFrontmatter(content.value).metadata
-              .relations;
-            if (isRelationMap(relations)) {
-              for (const [rawType, refs] of Object.entries(relations)) {
-                const edgeType = normalizeRelationEdgeType(rawType);
-                if (EDGE_TYPE.test(edgeType)) {
-                  for (const target of refs)
-                    references.push({ edgeType, target });
-                }
-              }
-            }
+          const read = await readReferences(store, doc);
+          if ("error" in read) {
+            errors.push({ relPath: doc.relPath, ...read.error });
+            continue;
           }
+          references = read.references;
         }
         const relationEdges: DocEdgeInput[] = [];
         for (const ref of references) {
-          const target = resolve(snapshot, ref.target);
+          const target = plan.resolve()(snapshot, ref.target);
           if (target)
             relationEdges.push({
               targetDocId: target.documentId,
@@ -500,7 +682,7 @@ export async function projectGraph(
               : link.targetCollection
                 ? `${link.targetCollection}:${link.targetRef}`
                 : link.targetRefNorm;
-          const target = resolve(snapshot, ref);
+          const target = plan.resolve()(snapshot, ref);
           if (!target || relationIds.has(target.documentId)) continue;
           const edge: DocEdgeInput = {
             targetDocId: target.documentId,

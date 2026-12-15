@@ -57,6 +57,11 @@ export interface IndexOptions extends CliWriteLeaseOptions {
   pathsStdin?: boolean;
   /** Run ingestion only, skip embedding */
   noEmbed?: boolean;
+  /**
+   * Skip typed-edge graph projection. The graph state stays dirty, so the next
+   * graph-enabled sync reconciles every change made meanwhile.
+   */
+  noGraph?: boolean;
   /** Download models if missing */
   modelsPull?: boolean;
   /** Run git pull in git repositories */
@@ -272,7 +277,10 @@ export async function index(options: IndexOptions = {}): Promise<IndexResult> {
             store,
             paths,
             withContentTypeRules(
-              { onSlowConversion: reportSlowConversion },
+              {
+                onSlowConversion: reportSlowConversion,
+                ...(options.noGraph ? { projectTypedEdges: false } : {}),
+              },
               config
             )
           );
@@ -294,6 +302,7 @@ export async function index(options: IndexOptions = {}): Promise<IndexResult> {
                 gitPull: options.gitPull,
                 runUpdateCmd: true,
                 onSlowConversion: reportSlowConversion,
+                ...(options.noGraph ? { projectTypedEdges: false } : {}),
               },
               config
             )

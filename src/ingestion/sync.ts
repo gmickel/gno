@@ -1443,6 +1443,8 @@ export class SyncService {
     };
     const results: FileSyncResult[] = [];
     const projectionSourceIds = new Set<number>();
+    // Projection sources (each a backlink lookup) only feed the graph projection.
+    const projecting = syncOptions.projectTypedEdges !== false;
     let markedInactive = 0;
     const availabilityMode = resolveSourceAvailability(collection, syncOptions);
     const directoryAvailability = memoizeDirectoryAvailability(
@@ -1458,6 +1460,9 @@ export class SyncService {
       existingDoc: DocumentRow | null,
       recordDocuments: DocumentRow[]
     ): Promise<FileSyncResult | null> => {
+      if (!projecting) {
+        return null;
+      }
       if (existingDoc) {
         const collectError = await this.collectProjectionSourceIds(
           store,
@@ -1911,7 +1916,7 @@ export class SyncService {
         markedInactive += outcome.markedInactive;
         const resultIdx = results.length;
         results.push(outcome.result);
-        if (!outcome.needsPostWriteProjection) {
+        if (!(projecting && outcome.needsPostWriteProjection)) {
           continue;
         }
         // Post-write projection identity must succeed so typed-edge cleanup can run.
@@ -1927,10 +1932,9 @@ export class SyncService {
       }
     }
 
-    const errors =
-      syncOptions.projectTypedEdges === false
-        ? []
-        : await this.projectTypedEdges(store, syncOptions, projectionSourceIds);
+    const errors = projecting
+      ? await this.projectTypedEdges(store, syncOptions, projectionSourceIds)
+      : [];
     if (rootUnavailable) {
       // Collection-level, as a full sync reports it, so status, summaries and
       // the watcher's error path all carry the root and the original error.
@@ -2685,7 +2689,7 @@ export class SyncService {
 
     tracePhase("sync: collections done");
     let graphRebuild: SyncResult["graphRebuild"];
-    if (results.length > 0) {
+    if (results.length > 0 && options.projectTypedEdges !== false) {
       const projectionErrors = await this.projectTypedEdges(store, {
         ...options,
         onGraphRebuild: (reason) => {

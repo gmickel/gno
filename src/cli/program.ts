@@ -1645,6 +1645,10 @@ function wireOnboardingCommands(program: Command): void {
         "read newline-delimited file paths of the collection from stdin"
       )
       .option("--no-embed", "skip embedding after sync")
+      .option(
+        "--no-graph",
+        "skip typed-edge graph projection (a later graph-enabled sync repairs it)"
+      )
       .option("--git-pull", "run git pull in git repositories")
       .option("--models-pull", "download models if missing")
       .option("--json", "JSON output")
@@ -1663,6 +1667,7 @@ function wireOnboardingCommands(program: Command): void {
         paths: cmdOpts.path as string[] | undefined,
         pathsStdin: Boolean(cmdOpts.pathsStdin),
         noEmbed: cmdOpts.embed === false,
+        noGraph: cmdOpts.graph === false,
         gitPull: Boolean(cmdOpts.gitPull),
         modelsPull: Boolean(cmdOpts.modelsPull),
         yes: globals.yes,

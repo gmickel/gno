@@ -89,6 +89,7 @@ gno index [options]
 | --------------------- | -------------------------- |
 | `--collection <name>` | Scope to single collection |
 | `--no-embed`          | Skip embedding             |
+| `--no-graph`          | Skip graph projection      |
 | `--models-pull`       | Download models if missing |
 | `--git-pull`          | Git pull before indexing   |
 

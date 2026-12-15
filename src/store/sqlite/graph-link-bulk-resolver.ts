@@ -76,10 +76,46 @@ const resolved = (
   };
 };
 
+type LookupName = "titleExact" | "relExact" | "relExactRaw" | "relSuffix";
+
+/** Ranked lookups that can resolve `target`, in resolver precedence order. */
+const rankedLookups = (
+  target: GraphLinkTarget
+): Array<[number, LookupName, string[]]> => {
+  if (target.linkType === "markdown")
+    return [[5, "relExactRaw", [target.targetRefNorm]]];
+  const baseRef = stripWikiMdExt(target.targetRefNorm);
+  const baseRefMd = `${baseRef}.md`;
+  return [
+    [1, "titleExact", [baseRef]],
+    [2, "titleExact", [baseRefMd]],
+    [3, "titleExact", suffixes(baseRef)],
+    [
+      4,
+      "titleExact",
+      suffixes(baseRefMd)
+        .filter((value) => value.endsWith(".md"))
+        .map((value) => value.slice(0, -3)),
+    ],
+    [5, "relExact", [baseRef]],
+    [6, "relExact", [baseRefMd]],
+    [7, "relSuffix", [baseRefMd]],
+    [8, "relSuffix", [baseRef]],
+    [9, "relExact", suffixes(baseRefMd)],
+    [10, "relExact", suffixes(baseRef)],
+  ];
+};
+
 /**
  * Resolve a large target set with lookup tables equivalent to the ranked SQL
  * resolver. SQLite still performs lower()/trim(), preserving its normalization
  * semantics; resolution then scales with documents plus path segments.
+ *
+ * Only documents under a key some target can look up are retained, so memory
+ * scales with the targets' candidates rather than the index: a lookup holds
+ * exactly the documents an unfiltered table would hold under every key it is
+ * asked for. `maxDocuments` bounds the retained documents; past it the caller
+ * falls back to set-oriented SQL batches.
  */
 export const resolveGraphLinkTargetsBulk = (
   db: Database,
@@ -90,7 +126,35 @@ export const resolveGraphLinkTargetsBulk = (
     1,
     Math.min(GRAPH_LINK_BULK_MAX_DOCUMENTS, maxDocuments)
   );
-  const rows = db
+  const wanted: Record<LookupName, Set<string>> = {
+    titleExact: new Set(),
+    relExact: new Set(),
+    relExactRaw: new Set(),
+    relSuffix: new Set(),
+  };
+  for (const target of targets)
+    for (const [, name, values] of rankedLookups(target))
+      for (const value of values)
+        wanted[name].add(lookupKey(target.targetCollection, value));
+  const lookups: Record<LookupName, Lookup> = {
+    titleExact: new Map(),
+    relExact: new Map(),
+    relExactRaw: new Map(),
+    relSuffix: new Map(),
+  };
+  const retain = (
+    name: LookupName,
+    collection: string,
+    value: string,
+    document: IndexedDocument
+  ): boolean => {
+    if (!wanted[name].has(lookupKey(collection, value))) return false;
+    appendLookup(lookups[name], collection, value, document);
+    return true;
+  };
+  let retained = 0;
+  // Stream: one pass over the active index without materializing every row.
+  for (const row of db
     .query<
       {
         id: number;
@@ -100,24 +164,15 @@ export const resolveGraphLinkTargetsBulk = (
         rel_norm: string;
         rel_raw: string;
       },
-      [number]
+      []
     >(
       `SELECT id, docid, collection, lower(trim(title)) AS title_norm,
               lower(rel_path) AS rel_norm, rel_path AS rel_raw
        FROM documents
        WHERE active = 1
-       ORDER BY id
-       LIMIT ?`
+       ORDER BY id`
     )
-    .all(boundedMaxDocuments + 1);
-  // The fast lookup-table path is intentionally bounded. Callers fall back to
-  // set-oriented SQL batches when the active index exceeds this memory cap.
-  if (rows.length > boundedMaxDocuments) return null;
-  const titleExact: Lookup = new Map();
-  const relExact: Lookup = new Map();
-  const relExactRaw: Lookup = new Map();
-  const relSuffix: Lookup = new Map();
-  for (const row of rows) {
+    .iterate()) {
     const document: IndexedDocument = {
       id: row.id,
       docid: row.docid,
@@ -126,14 +181,20 @@ export const resolveGraphLinkTargetsBulk = (
       relNorm: row.rel_norm,
       relRaw: row.rel_raw,
     };
-    if (document.titleNorm !== null) {
-      appendLookup(titleExact, row.collection, document.titleNorm, document);
-    }
-    appendLookup(relExact, row.collection, document.relNorm, document);
-    appendLookup(relExactRaw, row.collection, document.relRaw, document);
-    for (const suffix of suffixes(document.relNorm)) {
-      appendLookup(relSuffix, row.collection, suffix, document);
-    }
+    let kept = false;
+    if (document.titleNorm !== null)
+      kept =
+        retain("titleExact", row.collection, document.titleNorm, document) ||
+        kept;
+    kept =
+      retain("relExact", row.collection, document.relNorm, document) || kept;
+    kept =
+      retain("relExactRaw", row.collection, document.relRaw, document) || kept;
+    for (const suffix of suffixes(document.relNorm))
+      kept = retain("relSuffix", row.collection, suffix, document) || kept;
+    // The lookup tables are intentionally bounded; callers fall back to
+    // set-oriented SQL batches when the targets' candidates exceed the cap.
+    if (kept && ++retained > boundedMaxDocuments) return null;
   }
 
   const cache = new Map<string, ResolvedGraphLinkTarget | null>();
@@ -144,46 +205,16 @@ export const resolveGraphLinkTargetsBulk = (
       target.targetRefNorm,
     ]);
     if (cache.has(cacheKey)) return cache.get(cacheKey) ?? null;
-    let result: ResolvedGraphLinkTarget | null;
-    if (target.linkType === "markdown") {
-      result = resolved(
-        candidatesFor(relExactRaw, target.targetCollection, [
-          target.targetRefNorm,
-        ]),
-        5
+    let result: ResolvedGraphLinkTarget | null = null;
+    for (const [rank, name, values] of rankedLookups(target)) {
+      const documents = candidatesFor(
+        lookups[name],
+        target.targetCollection,
+        values
       );
-    } else {
-      const baseRef = stripWikiMdExt(target.targetRefNorm);
-      const baseRefMd = `${baseRef}.md`;
-      const rankedCandidates: Array<[number, Lookup, string[]]> = [
-        [1, titleExact, [baseRef]],
-        [2, titleExact, [baseRefMd]],
-        [3, titleExact, suffixes(baseRef)],
-        [
-          4,
-          titleExact,
-          suffixes(baseRefMd)
-            .filter((value) => value.endsWith(".md"))
-            .map((value) => value.slice(0, -3)),
-        ],
-        [5, relExact, [baseRef]],
-        [6, relExact, [baseRefMd]],
-        [7, relSuffix, [baseRefMd]],
-        [8, relSuffix, [baseRef]],
-        [9, relExact, suffixes(baseRefMd)],
-        [10, relExact, suffixes(baseRef)],
-      ];
-      result = null;
-      for (const [rank, lookup, values] of rankedCandidates) {
-        const documents = candidatesFor(
-          lookup,
-          target.targetCollection,
-          values
-        );
-        if (documents.length === 0) continue;
-        result = resolved(documents, rank);
-        break;
-      }
+      if (documents.length === 0) continue;
+      result = resolved(documents, rank);
+      break;
     }
     cache.set(cacheKey, result);
     return result;

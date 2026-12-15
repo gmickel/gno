@@ -392,22 +392,86 @@ describe("link integrity audit", () => {
     ).toHaveLength(127);
   });
 
-  test("bulk resolver declines before materializing an oversized index", async () => {
-    await addDocument("one.md", "One");
-    await addDocument("two.md", "Two");
+  test("bulk resolver bounds the targets' retained candidates, not the index", async () => {
+    const one = await addDocument("one.md", "One");
+    const two = await addDocument("two.md", "Two");
+    await addDocument("three.md", "Three");
+    const wiki = (targetRefNorm: string) => ({
+      targetRefNorm,
+      targetCollection: "notes",
+      linkType: "wiki" as const,
+    });
+    const db = adapter.getRawDb();
+    // A three-document index resolves under a one-document cap when only one
+    // document is a candidate for the targets.
+    expect(resolveGraphLinkTargetsBulk(db, [wiki("one.md")], 1)).toEqual([
+      expect.objectContaining({ targetId: one, matchCount: 1 }),
+    ]);
     expect(
-      resolveGraphLinkTargetsBulk(
-        adapter.getRawDb(),
-        [
-          {
-            targetRefNorm: "one.md",
-            targetCollection: "notes",
-            linkType: "wiki",
-          },
-        ],
-        1
-      )
+      resolveGraphLinkTargetsBulk(db, [wiki("one"), wiki("two")], 2)
+    ).toEqual([
+      expect.objectContaining({ targetId: one }),
+      expect.objectContaining({ targetId: two }),
+    ]);
+    // Past the cap it declines, so callers fall back to SQL batches.
+    expect(
+      resolveGraphLinkTargetsBulk(db, [wiki("one"), wiki("two")], 1)
     ).toBeNull();
+  });
+
+  test("bulk resolver matches the SQL resolver for targets keyed by title, path and suffix", async () => {
+    await addDocument("source.md", "Source");
+    await addDocument("projects/task.md", "Task");
+    await addDocument("archive/task.md", "Task");
+    await addDocument("deep/nested/Plan.md", "Roadmap 2026");
+    await addDocument("guide.md", "Guide");
+    const targets = [
+      "task",
+      "task.md",
+      "projects/task",
+      "roadmap 2026",
+      "plan",
+      "nested/plan.md",
+      "x/deep/nested/plan",
+      "guide.md",
+      "missing",
+    ].map((targetRefNorm) => ({
+      targetRefNorm,
+      targetCollection: "notes",
+      linkType: "wiki" as const,
+    }));
+    const markdown = ["deep/nested/Plan.md", "guide.md", "nope.md"].map(
+      (targetRefNorm) => ({
+        targetRefNorm,
+        targetCollection: "notes",
+        linkType: "markdown" as const,
+      })
+    );
+    const all = [...targets, ...markdown];
+    const db = adapter.getRawDb();
+    const { resolveGraphLinkTargets } =
+      await import("../../src/store/sqlite/graph-link-resolver");
+    const core = (
+      results: ReadonlyArray<{
+        targetId: number;
+        targetDocid: string;
+        matchRank: number;
+        matchCount: number;
+      } | null> | null
+    ) =>
+      results?.map((result) =>
+        result
+          ? {
+              targetId: result.targetId,
+              targetDocid: result.targetDocid,
+              matchRank: result.matchRank,
+              matchCount: result.matchCount,
+            }
+          : null
+      );
+    const sql = core(resolveGraphLinkTargets(db, all, "sql"));
+    expect(sql?.filter(Boolean).length).toBeGreaterThan(8);
+    expect(core(resolveGraphLinkTargetsBulk(db, all))).toEqual(sql);
   });
 
   test("source and target lookups retain supporting indexes", () => {

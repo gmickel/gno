@@ -726,6 +726,22 @@ export interface GraphReferenceStore {
   incomingLinkSources(identities: GraphReferenceDocument[]): number[];
   /** Frontmatter-relation sources targeting any of the given `#docid` strings. */
   docidReferenceSources?(docids: readonly string[]): number[];
+  /** Whether any inventory source has a stored frontmatter reference. */
+  hasFrontmatterReferences?(): boolean;
+  /**
+   * Inventory drift, by the same predicates `complete` verifies: active
+   * documents whose snapshot is missing or differs (`current`), and the prior
+   * snapshots of those documents plus of every snapshot whose document is no
+   * longer active (`previous`).
+   */
+  inventoryDelta?(): {
+    current: GraphReferenceDocument[];
+    previous: GraphReferenceInventory[];
+  };
+  /** Prior snapshots (with references) of the given documents. */
+  readInventoryFor?(documentIds: readonly number[]): GraphReferenceInventory[];
+  /** Current identities (active or not) of the given documents. */
+  documentIdentities?(documentIds: readonly number[]): GraphDocumentIdentity[];
   writeInventory(inventory: GraphReferenceInventory): void;
   complete(expectedEpoch: number): void;
 }

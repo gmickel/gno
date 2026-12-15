@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 
 import type {
+  GraphDocumentIdentity,
   GraphProjectionState,
   GraphReferenceDocument,
   GraphReferenceInventory,
@@ -8,17 +9,73 @@ import type {
 } from "../types";
 
 import { normalizeRelationTarget } from "../../core/change-diff";
-import { buildWikiMatchExpression } from "../../core/graph-resolver";
+import {
+  buildWikiMatchExpression,
+  lastPathSegmentExpr,
+  linkTargetSegmentKeys,
+} from "../../core/graph-resolver";
 import { normalizeWikiName, stripWikiMdExt } from "../../core/links";
 
 const SNAPSHOT_COLUMNS = `document_id AS documentId, collection, rel_path AS relPath,
   docid, uri, title, mirror_hash AS mirrorHash, source_hash AS sourceHash,
   content_type AS contentType`;
 
+/** Active documents whose snapshot is missing or differs from the document. */
+const STALE_SNAPSHOTS = `FROM documents d
+  LEFT JOIN graph_reference_documents r ON r.document_id = d.id
+  WHERE d.active = 1 AND (r.document_id IS NULL
+  OR r.collection IS NOT d.collection OR r.rel_path IS NOT d.rel_path
+  OR r.docid IS NOT d.docid OR r.uri IS NOT d.uri OR r.title IS NOT d.title
+  OR r.mirror_hash IS NOT d.mirror_hash OR r.source_hash IS NOT d.source_hash
+  OR r.content_type IS NOT d.content_type)`;
+
+/** Snapshots whose document is no longer active. */
+const ORPHAN_SNAPSHOTS =
+  "document_id NOT IN (SELECT id FROM documents WHERE active = 1)";
+
+const IN_IDS = "IN (SELECT value FROM json_each(?))";
+
 /** Raw references preserve resolver precedence; resolution belongs to ingestion.
  * Keep old snapshots through deletion/rename until the affected closure is consumed.
  * No second parsed-link inventory: use doc_links alongside these frontmatter rows. */
 export function createGraphReferenceStore(db: Database): GraphReferenceStore {
+  function readInventoryWhere(
+    documentFilter: string,
+    referenceFilter: string,
+    params: string[]
+  ): GraphReferenceInventory[] {
+    const docs = db
+      .query<GraphReferenceDocument, string[]>(
+        `SELECT ${SNAPSHOT_COLUMNS} FROM graph_reference_documents ${documentFilter} ORDER BY document_id`
+      )
+      .all(...params);
+    const refs = db
+      .query<{ sourceId: number; edgeType: string; target: string }, string[]>(
+        `SELECT source_doc_id AS sourceId, edge_type AS edgeType, target FROM graph_frontmatter_references ${referenceFilter} ORDER BY source_doc_id, ordinal`
+      )
+      .all(...params);
+    const inventories = new Map<number, GraphReferenceInventory>(
+      docs.map((document) => [
+        document.documentId,
+        { document, references: [] },
+      ])
+    );
+    for (const ref of refs)
+      inventories
+        .get(ref.sourceId)
+        ?.references.push({ edgeType: ref.edgeType, target: ref.target });
+    return [...inventories.values()];
+  }
+  function readInventoryFor(
+    documentIds: readonly number[]
+  ): GraphReferenceInventory[] {
+    if (documentIds.length === 0) return [];
+    return readInventoryWhere(
+      `WHERE document_id ${IN_IDS}`,
+      `WHERE source_doc_id ${IN_IDS}`,
+      [JSON.stringify(documentIds)]
+    );
+  }
   function state(
     version: number,
     configFingerprint: string
@@ -69,27 +126,48 @@ export function createGraphReferenceStore(db: Database): GraphReferenceStore {
       })();
     },
     readInventory() {
-      const docs = db
-        .query<GraphReferenceDocument, []>(
-          `SELECT ${SNAPSHOT_COLUMNS} FROM graph_reference_documents ORDER BY document_id`
-        )
-        .all();
-      const refs = db
-        .query<{ sourceId: number; edgeType: string; target: string }, []>(
-          `SELECT source_doc_id AS sourceId, edge_type AS edgeType, target FROM graph_frontmatter_references ORDER BY source_doc_id, ordinal`
-        )
-        .all();
-      const inventories = new Map<number, GraphReferenceInventory>(
-        docs.map((document) => [
-          document.documentId,
-          { document, references: [] },
-        ])
+      return readInventoryWhere("", "", []);
+    },
+    readInventoryFor,
+    hasFrontmatterReferences() {
+      return (
+        db.query("SELECT 1 FROM graph_frontmatter_references LIMIT 1").get() !==
+        null
       );
-      for (const ref of refs)
-        inventories
-          .get(ref.sourceId)
-          ?.references.push({ edgeType: ref.edgeType, target: ref.target });
-      return [...inventories.values()];
+    },
+    inventoryDelta() {
+      const current = db
+        .query<GraphReferenceDocument, []>(
+          `SELECT d.id AS documentId, d.collection, d.rel_path AS relPath,
+          d.docid, d.uri, d.title, d.mirror_hash AS mirrorHash,
+          d.source_hash AS sourceHash, d.content_type AS contentType
+          ${STALE_SNAPSHOTS} ORDER BY d.id`
+        )
+        .all();
+      const orphans = db
+        .query<{ id: number }, []>(
+          `SELECT document_id AS id FROM graph_reference_documents WHERE ${ORPHAN_SNAPSHOTS}`
+        )
+        .all();
+      const previous = readInventoryFor([
+        ...current.map((doc) => doc.documentId),
+        ...orphans.map((row) => row.id),
+      ]);
+      return { current, previous };
+    },
+    documentIdentities(documentIds) {
+      if (documentIds.length === 0) return [];
+      return db
+        .query<GraphReferenceDocument & { active: number }, [string]>(
+          `SELECT id AS documentId, collection, rel_path AS relPath, docid, uri,
+          title, mirror_hash AS mirrorHash, source_hash AS sourceHash,
+          content_type AS contentType, active
+          FROM documents WHERE id ${IN_IDS} ORDER BY id`
+        )
+        .all(JSON.stringify(documentIds))
+        .map(
+          (row): GraphDocumentIdentity => ({ ...row, active: row.active === 1 })
+        );
     },
     incomingLinkSources(identities) {
       if (identities.length === 0) return [];
@@ -119,9 +197,35 @@ export function createGraphReferenceStore(db: Database): GraphReferenceStore {
             json_extract(value, '$.wiki_stem') AS wiki_stem,
             json_extract(value, '$.wiki_base') AS wiki_base
           FROM json_each(?)
+        ),
+        -- Each branch below compares the reference (as stored, without or
+        -- with .md) with one of these values by equality or path suffix, so
+        -- the two share a last segment. Narrowing the scan to links with a
+        -- shared key leaves the result exact and links x targets small.
+        segment_keys(segment) AS (
+          ${[
+            "lower(trim(title))",
+            "lower(rel_path)",
+            "rel_path",
+            "wiki_title",
+            "wiki_rel",
+            "wiki_stem",
+            "wiki_base",
+            "wiki_base || '.md'",
+          ]
+            .map((value) => `SELECT ${lastPathSegmentExpr(value)} FROM targets`)
+            .join(" UNION ")}
+        ),
+        candidates AS (
+          SELECT id FROM doc_links WHERE ${linkTargetSegmentKeys(
+            "target_ref_norm"
+          )
+            .map((key) => `${key} IN (SELECT segment FROM segment_keys)`)
+            .join(" OR ")}
         )
         SELECT DISTINCT dl.source_doc_id AS sourceId
-        FROM doc_links dl JOIN documents src ON src.id = dl.source_doc_id AND src.active = 1
+        FROM candidates c JOIN doc_links dl ON dl.id = c.id
+        JOIN documents src ON src.id = dl.source_doc_id AND src.active = 1
         JOIN targets t ON (
           (t.collection = COALESCE(dl.target_collection, src.collection) AND (
             (dl.link_type = 'markdown' AND dl.target_ref_norm = t.rel_path) OR
@@ -207,18 +311,12 @@ export function createGraphReferenceStore(db: Database): GraphReferenceStore {
         if (!row?.version || row.epoch !== expectedEpoch)
           throw new Error("Graph inputs changed during projection");
         const missing = db
-          .query<{ id: number }, []>(`SELECT d.id FROM documents d
-          LEFT JOIN graph_reference_documents r ON r.document_id = d.id
-          WHERE d.active = 1 AND (r.document_id IS NULL
-          OR r.collection IS NOT d.collection OR r.rel_path IS NOT d.rel_path
-          OR r.docid IS NOT d.docid OR r.uri IS NOT d.uri OR r.title IS NOT d.title
-          OR r.mirror_hash IS NOT d.mirror_hash OR r.source_hash IS NOT d.source_hash
-          OR r.content_type IS NOT d.content_type) LIMIT 1`)
+          .query<{ id: number }, []>(`SELECT d.id ${STALE_SNAPSHOTS} LIMIT 1`)
           .get();
         if (missing)
           throw new Error("Graph reference inventory is incomplete or stale");
         db.run(
-          "DELETE FROM graph_reference_documents WHERE document_id NOT IN (SELECT id FROM documents WHERE active = 1)"
+          `DELETE FROM graph_reference_documents WHERE ${ORPHAN_SNAPSHOTS}`
         );
         db.run(
           "UPDATE graph_projection_state SET dirty = 0, in_progress = 0 WHERE id = 1"
