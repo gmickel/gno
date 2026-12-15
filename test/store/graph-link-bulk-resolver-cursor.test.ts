@@ -50,6 +50,11 @@ test("declining past the cap releases the read snapshot", async () => {
   ).toBeNull();
 
   writer.run("UPDATE documents SET title = 'Changed' WHERE id = 1");
+  // No reader still holds a snapshot, so a full checkpoint is not busy.
+  expect(
+    writer.query<{ busy: number }, []>("PRAGMA wal_checkpoint(TRUNCATE)").get()
+      ?.busy
+  ).toBe(0);
   expect(
     reader
       .query<{ title: string }, []>("SELECT title FROM documents WHERE id = 1")

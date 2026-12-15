@@ -8,7 +8,6 @@
 import { expect, test } from "bun:test";
 
 import type { NormalizedContentTypeRule } from "../../src/config";
-import type { SqliteAdapter } from "../../src/store/sqlite/adapter";
 
 import { rules } from "../../evals/fixtures/acceptance/graph-reconciliation/fixture";
 import {
@@ -18,6 +17,7 @@ import {
 } from "../../evals/fixtures/acceptance/graph-reconciliation/oracle";
 import { SyncService } from "../../src/ingestion";
 import { projectGraph } from "../../src/ingestion/graph-reconciliation";
+import { SqliteAdapter } from "../../src/store/sqlite/adapter";
 
 type Fixture = Awaited<ReturnType<typeof openFixture>>;
 
@@ -349,6 +349,12 @@ test("deferred repair moves a configured edge whose reference spells its target 
       { contentTypeRules }
     );
     expect(repaired.errors).toEqual([]);
+    expect(
+      fixture.store
+        .getRawDb()
+        .query("SELECT dirty, in_progress FROM graph_projection_state")
+        .get()
+    ).toEqual({ dirty: 0, in_progress: 0 });
     const incremental = edges();
     expect(
       await projectGraph(fixture.store, { contentTypeRules }, undefined, true)
@@ -359,3 +365,88 @@ test("deferred repair moves a configured edge whose reference spells its target 
     await fixture.close();
   }
 });
+
+test("a popular link target keeps each synchronous incoming-link lookup bounded and exact", async () => {
+  const store = new SqliteAdapter();
+  expect((await store.open(":memory:", "porter")).ok).toBe(true);
+  try {
+    const synced = await store.syncCollections([
+      {
+        name: "notes",
+        path: "/tmp/gno-popular-link",
+        pattern: "**/*.md",
+        include: [],
+        exclude: [],
+      },
+    ]);
+    expect(synced.ok).toBe(true);
+    const add = async (relPath: string) => {
+      const doc = await store.upsertDocument({
+        collection: "notes",
+        relPath,
+        sourceHash: relPath,
+        sourceMime: "text/markdown",
+        sourceExt: ".md",
+        sourceSize: 1,
+        sourceMtime: "2026-12-15T00:00:00Z",
+      });
+      if (!doc.ok) throw new Error(doc.error.message);
+      return doc.value.id;
+    };
+    const home = await add("home.md");
+    const linking: number[] = [];
+    for (let i = 0; i < 1000; i++) {
+      const id = await add(`notes/n${i}.md`);
+      linking.push(id);
+      const links = await store.setDocLinks(
+        id,
+        [
+          {
+            targetRef: "Home",
+            targetRefNorm: "home",
+            linkType: "wiki",
+            startLine: 1,
+            startCol: 1,
+            endLine: 1,
+            endCol: 9,
+          },
+        ],
+        "parsed"
+      );
+      expect(links.ok).toBe(true);
+    }
+    const unrelated: number[] = [];
+    for (let i = 0; i < 127; i++) unrelated.push(await add(`other/u${i}.md`));
+    expect(await projectGraph(store, {})).toEqual([]);
+
+    // One changed identity (home.md) keys every link; 127 others key none.
+    const ids = [home, ...unrelated].join(",");
+    store
+      .getRawDb()
+      .run(`UPDATE documents SET active = 0 WHERE id IN (${ids})`);
+    const calls: Array<{ ms: number; sources: number[] }> = [];
+    const graph = store.graphReferenceStore.bind(store);
+    store.graphReferenceStore = () => {
+      const inner = graph();
+      return {
+        ...inner,
+        incomingLinkSources: (identities) => {
+          const started = performance.now();
+          const sources = inner.incomingLinkSources(identities);
+          calls.push({ ms: performance.now() - started, sources });
+          return sources;
+        },
+      };
+    };
+    expect(await projectGraph(store, {})).toEqual([]);
+    expect(calls.length).toBeGreaterThan(0);
+    expect(new Set(calls.flatMap((call) => call.sources))).toEqual(
+      new Set(linking)
+    );
+    // Matching all 1,000 links against all 128 identities took about 1.4 s;
+    // pairing each link with its segment's identities takes tens of ms.
+    expect(Math.max(...calls.map((call) => call.ms))).toBeLessThan(500);
+  } finally {
+    await store.close();
+  }
+}, 60_000);
