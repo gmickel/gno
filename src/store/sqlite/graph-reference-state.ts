@@ -14,7 +14,11 @@ import {
   lastPathSegmentExpr,
   linkTargetSegmentKeys,
 } from "../../core/graph-resolver";
-import { normalizeWikiName, stripWikiMdExt } from "../../core/links";
+import {
+  normalizeMarkdownPath,
+  normalizeWikiName,
+  stripWikiMdExt,
+} from "../../core/links";
 import { normalizeWorkspaceTarget } from "./workspace-link-resolver";
 
 /**
@@ -28,6 +32,17 @@ const IRREGULAR_WORKSPACE_REFS = `SELECT DISTINCT dl.source_doc_id AS sourceId,
   WHERE dl.link_type = 'wiki' AND dl.target_collection IS NULL AND (
     substr(dl.target_ref_norm, -1) = '/' OR dl.target_ref_norm LIKE '%/.'
     OR dl.target_ref_norm LIKE '%/..' OR dl.target_ref_norm IN ('.', '..'))`;
+
+/**
+ * Unqualified wiki references holding a percent escape. Graph-hint resolution
+ * decodes one as a path relative to its source (`normalizeMarkdownPath`), a
+ * spelling the stored-spelling predicate of `incomingLinkSources` cannot see.
+ */
+const ENCODED_WIKI_REFS = `SELECT DISTINCT dl.source_doc_id AS sourceId,
+  dl.target_ref_norm AS ref, src.collection, src.rel_path AS relPath
+  FROM doc_links dl JOIN documents src ON src.id = dl.source_doc_id AND src.active = 1
+  WHERE dl.link_type = 'wiki' AND dl.target_collection IS NULL
+    AND instr(dl.target_ref_norm, '%') > 0`;
 
 /**
  * The last segments a workspace reference can have when the workspace
@@ -317,6 +332,31 @@ export function createGraphReferenceStore(db: Database): GraphReferenceStore {
         if (normalized === null) continue;
         const segment = normalized.slice(normalized.lastIndexOf("/") + 1);
         if (segments.has(segment)) sources.add(sourceId);
+      }
+      // Graph-hint resolution also tries a reference as a path relative to
+      // its source, percent-decoded; add the sources whose decoded path names
+      // one of these documents in their own collection.
+      const paths = new Set(
+        identities.map((d) => `${d.collection}\0${d.relPath}`)
+      );
+      for (const { sourceId, ref, collection, relPath } of db
+        .query<
+          {
+            sourceId: number;
+            ref: string;
+            collection: string;
+            relPath: string;
+          },
+          []
+        >(ENCODED_WIKI_REFS)
+        .all()) {
+        if (sources.has(sourceId)) continue;
+        const decoded = normalizeMarkdownPath(
+          normalizeRelationTarget(ref),
+          relPath
+        );
+        if (decoded !== null && paths.has(`${collection}\0${decoded}`))
+          sources.add(sourceId);
       }
       return [...sources].sort((a, b) => a - b);
     },

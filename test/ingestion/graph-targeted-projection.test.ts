@@ -303,13 +303,22 @@ test("a link edit without a changed identity still recovers in full", async () =
   }
 });
 
-test("deferred repair moves a configured edge whose reference spells its target differently", async () => {
+/**
+ * A configured (graph-hint) source linking `[[some%20file.md]]`: the hint
+ * resolver decodes `%20` as a relative path, while the stored reference keeps
+ * the encoded spelling. Each change is synced without projection, then an
+ * unrelated graph-enabled sync must repair it exactly as a forced rebuild.
+ */
+async function encodedConfiguredLink(
+  initial: Record<string, string>,
+  steps: Array<[string, (sources: Record<string, string>) => void, string[]]>
+) {
   const fixture = await openFixture();
   try {
     const contentTypeRules = rules();
+    const db = fixture.store.getRawDb();
     const edges = () =>
-      fixture.store
-        .getRawDb()
+      db
         .query<{ edge: string }, []>(
           `SELECT s.rel_path || ' -> ' || d.rel_path AS edge FROM doc_edges e
            JOIN documents s ON s.id = e.src_doc_id
@@ -317,53 +326,81 @@ test("deferred repair moves a configured edge whose reference spells its target 
         )
         .all()
         .map(({ edge }) => edge);
-    // The configured resolver decodes `%20`; the stored reference keeps it.
     const sources: Record<string, string> = {
       "targets/a.md": "---\ntype: meeting\n---\n# A\n[[some%20file.md]]\n",
-      "targets/some file.md": "# Some file\n",
-      "targets/fallback.md": "# some%20file.md\n",
       "targets/b.md": "# B\n",
+      ...initial,
     };
     await fixture.write(sources);
     await new SyncService().syncAll(fixture.collections, fixture.store, {
       contentTypeRules,
     });
-    expect(edges()).toEqual(["a.md -> some file.md"]);
-
-    delete sources["targets/some file.md"];
-    await fixture.write(sources);
     const service = new SyncService();
-    const deferred = await service.syncPaths(
-      fixture.collections[0]!,
-      fixture.store,
-      ["some file.md"],
-      { contentTypeRules, projectTypedEdges: false }
-    );
-    expect(deferred.errors).toEqual([]);
-    sources["targets/b.md"] = "# B\nchanged\n";
-    await fixture.write(sources);
-    const repaired = await service.syncPaths(
-      fixture.collections[0]!,
-      fixture.store,
-      ["b.md"],
-      { contentTypeRules }
-    );
-    expect(repaired.errors).toEqual([]);
-    expect(
-      fixture.store
-        .getRawDb()
-        .query("SELECT dirty, in_progress FROM graph_projection_state")
-        .get()
-    ).toEqual({ dirty: 0, in_progress: 0 });
-    const incremental = edges();
-    expect(
-      await projectGraph(fixture.store, { contentTypeRules }, undefined, true)
-    ).toEqual([]);
-    expect(incremental).toEqual(edges());
-    expect(incremental).toEqual(["a.md -> fallback.md"]);
+    for (const [index, [changed, mutate, expected]] of steps.entries()) {
+      mutate(sources);
+      await fixture.write(sources);
+      const deferred = await service.syncPaths(
+        fixture.collections[0]!,
+        fixture.store,
+        [changed],
+        { contentTypeRules, projectTypedEdges: false }
+      );
+      expect(deferred.errors).toEqual([]);
+      sources["targets/b.md"] = `# B\n${index}\n`;
+      await fixture.write(sources);
+      const repaired = await service.syncPaths(
+        fixture.collections[0]!,
+        fixture.store,
+        ["b.md"],
+        { contentTypeRules }
+      );
+      expect(repaired.errors).toEqual([]);
+      expect(
+        db.query("SELECT dirty, in_progress FROM graph_projection_state").get()
+      ).toEqual({ dirty: 0, in_progress: 0 });
+      const incremental = edges();
+      expect(incremental).toEqual(expected);
+      expect(
+        await projectGraph(fixture.store, { contentTypeRules }, undefined, true)
+      ).toEqual([]);
+      expect(edges()).toEqual(incremental);
+    }
   } finally {
     await fixture.close();
   }
+}
+
+test("deferred repair follows a percent-encoded configured link through delete and restore", async () => {
+  const target = "# Some file\n";
+  await encodedConfiguredLink(
+    {
+      "targets/some file.md": target,
+      "targets/fallback.md": "# some%20file.md\n",
+    },
+    [
+      [
+        "some file.md",
+        (s) => void delete s["targets/some file.md"],
+        ["a.md -> fallback.md"],
+      ],
+      [
+        "some file.md",
+        (s) => void (s["targets/some file.md"] = target),
+        ["a.md -> some file.md"],
+      ],
+    ]
+  );
+});
+
+test("deferred repair adds a percent-encoded configured link when its target appears", async () => {
+  await encodedConfiguredLink({}, [
+    [
+      "some file.md",
+      (s) => void (s["targets/some file.md"] = "# Some file\n"),
+      ["a.md -> some file.md"],
+    ],
+    ["some file.md", (s) => void delete s["targets/some file.md"], []],
+  ]);
 });
 
 test("a popular link target keeps each synchronous incoming-link lookup bounded and exact", async () => {
