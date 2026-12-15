@@ -320,6 +320,16 @@ export function createGraphReferenceStore(db: Database): GraphReferenceStore {
       }
       return [...sources].sort((a, b) => a - b);
     },
+    edgeSources(documentIds) {
+      if (documentIds.length === 0) return [];
+      return db
+        .query<{ sourceId: number }, [string]>(
+          `SELECT DISTINCT src_doc_id AS sourceId FROM doc_edges
+           WHERE dst_doc_id ${IN_IDS} ORDER BY src_doc_id`
+        )
+        .all(JSON.stringify(documentIds))
+        .map((row) => row.sourceId);
+    },
     docidReferenceSources(docids) {
       if (docids.length === 0) return [];
       const docidSet = new Set(docids);

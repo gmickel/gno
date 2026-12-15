@@ -726,6 +726,8 @@ export interface GraphReferenceStore {
   incomingLinkSources(identities: GraphReferenceDocument[]): number[];
   /** Frontmatter-relation sources targeting any of the given `#docid` strings. */
   docidReferenceSources?(docids: readonly string[]): number[];
+  /** Sources of stored typed edges pointing at any of the given documents. */
+  edgeSources?(documentIds: readonly number[]): number[];
   /** Whether any inventory source has a stored frontmatter reference. */
   hasFrontmatterReferences?(): boolean;
   /**

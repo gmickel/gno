@@ -302,3 +302,60 @@ test("a link edit without a changed identity still recovers in full", async () =
     await fixture.close();
   }
 });
+
+test("deferred repair moves a configured edge whose reference spells its target differently", async () => {
+  const fixture = await openFixture();
+  try {
+    const contentTypeRules = rules();
+    const edges = () =>
+      fixture.store
+        .getRawDb()
+        .query<{ edge: string }, []>(
+          `SELECT s.rel_path || ' -> ' || d.rel_path AS edge FROM doc_edges e
+           JOIN documents s ON s.id = e.src_doc_id
+           JOIN documents d ON d.id = e.dst_doc_id ORDER BY edge`
+        )
+        .all()
+        .map(({ edge }) => edge);
+    // The configured resolver decodes `%20`; the stored reference keeps it.
+    const sources: Record<string, string> = {
+      "targets/a.md": "---\ntype: meeting\n---\n# A\n[[some%20file.md]]\n",
+      "targets/some file.md": "# Some file\n",
+      "targets/fallback.md": "# some%20file.md\n",
+      "targets/b.md": "# B\n",
+    };
+    await fixture.write(sources);
+    await new SyncService().syncAll(fixture.collections, fixture.store, {
+      contentTypeRules,
+    });
+    expect(edges()).toEqual(["a.md -> some file.md"]);
+
+    delete sources["targets/some file.md"];
+    await fixture.write(sources);
+    const service = new SyncService();
+    const deferred = await service.syncPaths(
+      fixture.collections[0]!,
+      fixture.store,
+      ["some file.md"],
+      { contentTypeRules, projectTypedEdges: false }
+    );
+    expect(deferred.errors).toEqual([]);
+    sources["targets/b.md"] = "# B\nchanged\n";
+    await fixture.write(sources);
+    const repaired = await service.syncPaths(
+      fixture.collections[0]!,
+      fixture.store,
+      ["b.md"],
+      { contentTypeRules }
+    );
+    expect(repaired.errors).toEqual([]);
+    const incremental = edges();
+    expect(
+      await projectGraph(fixture.store, { contentTypeRules }, undefined, true)
+    ).toEqual([]);
+    expect(incremental).toEqual(edges());
+    expect(incremental).toEqual(["a.md -> fallback.md"]);
+  } finally {
+    await fixture.close();
+  }
+});

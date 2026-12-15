@@ -154,47 +154,53 @@ export const resolveGraphLinkTargetsBulk = (
   };
   let retained = 0;
   // Stream: one pass over the active index without materializing every row.
-  for (const row of db
-    .query<
-      {
-        id: number;
-        docid: string;
-        collection: string;
-        title_norm: string | null;
-        rel_norm: string;
-        rel_raw: string;
-      },
-      []
-    >(
-      `SELECT id, docid, collection, lower(trim(title)) AS title_norm,
-              lower(rel_path) AS rel_norm, rel_path AS rel_raw
-       FROM documents
-       WHERE active = 1
-       ORDER BY id`
-    )
-    .iterate()) {
-    const document: IndexedDocument = {
-      id: row.id,
-      docid: row.docid,
-      collection: row.collection,
-      titleNorm: row.title_norm,
-      relNorm: row.rel_norm,
-      relRaw: row.rel_raw,
-    };
-    let kept = false;
-    if (document.titleNorm !== null)
+  // A dedicated statement, finalized even when the cap stops the pass early,
+  // so no half-read cursor keeps the connection's read snapshot open.
+  const statement = db.prepare<
+    {
+      id: number;
+      docid: string;
+      collection: string;
+      title_norm: string | null;
+      rel_norm: string;
+      rel_raw: string;
+    },
+    []
+  >(
+    `SELECT id, docid, collection, lower(trim(title)) AS title_norm,
+            lower(rel_path) AS rel_norm, rel_path AS rel_raw
+     FROM documents
+     WHERE active = 1
+     ORDER BY id`
+  );
+  try {
+    for (const row of statement.iterate()) {
+      const document: IndexedDocument = {
+        id: row.id,
+        docid: row.docid,
+        collection: row.collection,
+        titleNorm: row.title_norm,
+        relNorm: row.rel_norm,
+        relRaw: row.rel_raw,
+      };
+      let kept = false;
+      if (document.titleNorm !== null)
+        kept =
+          retain("titleExact", row.collection, document.titleNorm, document) ||
+          kept;
       kept =
-        retain("titleExact", row.collection, document.titleNorm, document) ||
+        retain("relExact", row.collection, document.relNorm, document) || kept;
+      kept =
+        retain("relExactRaw", row.collection, document.relRaw, document) ||
         kept;
-    kept =
-      retain("relExact", row.collection, document.relNorm, document) || kept;
-    kept =
-      retain("relExactRaw", row.collection, document.relRaw, document) || kept;
-    for (const suffix of suffixes(document.relNorm))
-      kept = retain("relSuffix", row.collection, suffix, document) || kept;
-    // The lookup tables are intentionally bounded; callers fall back to
-    // set-oriented SQL batches when the targets' candidates exceed the cap.
-    if (kept && ++retained > boundedMaxDocuments) return null;
+      for (const suffix of suffixes(document.relNorm))
+        kept = retain("relSuffix", row.collection, suffix, document) || kept;
+      // The lookup tables are intentionally bounded; callers fall back to
+      // set-oriented SQL batches when the targets' candidates exceed the cap.
+      if (kept && ++retained > boundedMaxDocuments) return null;
+    }
+  } finally {
+    statement.finalize();
   }
 
   const cache = new Map<string, ResolvedGraphLinkTarget | null>();

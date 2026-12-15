@@ -162,6 +162,7 @@ printf 'a.md\nsub/b.md\n' | gno index notes --paths-stdin --no-embed
 | `--path <path...>` | Reindex only the listed files (up to 256 paths)            |
 | `--paths-stdin`    | Read one path per line from stdin without the 256-path cap |
 | `--no-embed`       | Skip embedding                                             |
+| `--no-graph`       | Skip typed-edge graph projection for this run              |
 | `--models-pull`    | Download models if missing                                 |
 | `--git-pull`       | Git pull before indexing                                   |
 
@@ -173,6 +174,10 @@ collection's update command and marks missing files on the list as inactive.
 `--paths-stdin` ignores blank and whitespace-only lines and preserves spaces
 in filenames. Combine it with `--path` to merge and deduplicate both lists
 without the 256-path limit.
+
+`--no-graph` still updates documents, chunks and parsed links, but leaves the
+graph marked dirty. The next `gno index` or `gno update` without `--no-graph`
+reconciles every document changed in between.
 
 ### gno convert
 

@@ -203,6 +203,9 @@ type Slicer = ReturnType<typeof createTimeSlicer>;
  */
 const INCOMING_LINK_CHUNK = 128;
 
+/** Moved documents per stored-edge source lookup (an indexed probe each). */
+const EDGE_SOURCE_CHUNK = 1024;
+
 /**
  * Sources whose typed edges may change: the drifted identities between the
  * active documents (`current`) and their prior snapshots (`previous`), and the
@@ -265,6 +268,20 @@ async function affectedSources(
   // Input mutation without a changed identity can be a direct parsed-link edit.
   // No durable per-source link journal exists; conservatively rebuild in that case.
   if (!anyChanged && dirty) return undefined;
+  // A stored edge into a document whose link-addressable identity moved marks
+  // its source, as the projecting sync's edge backlinks do. A change synced
+  // without projection (`--no-graph`) then still reprojects every source whose
+  // edge may move, whatever spelling its reference used.
+  if (graph.edgeSources && linkAddressableIdentities.length > 0) {
+    const moved = [
+      ...new Set(linkAddressableIdentities.map((doc) => doc.documentId)),
+    ];
+    for (let i = 0; i < moved.length; i += EDGE_SOURCE_CHUNK) {
+      await slicer.maybeYield();
+      for (const id of graph.edgeSources(moved.slice(i, i + EDGE_SOURCE_CHUNK)))
+        selected.add(id);
+    }
+  }
   if (linkAddressableIdentities.length > 0) {
     // A statement cannot yield; chunk the identities for event-loop turns.
     for (
