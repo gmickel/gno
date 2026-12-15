@@ -5,8 +5,8 @@
  */
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
-// node:fs/promises, node:os, and node:path build the isolated environment.
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+// node:fs/promises (directory operations only), node:os, and node:path build the isolated environment.
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -76,7 +76,7 @@ beforeAll(async () => {
   docs = join(root, "docs");
   // A link workspace, so `[[target/]]` resolves by normalized basename.
   await mkdir(join(docs, ".obsidian"), { recursive: true });
-  await writeFile(join(docs, "a.md"), "# A\n\nSee [[Target]].\n");
+  await Bun.write(join(docs, "a.md"), "# A\n\nSee [[Target]].\n");
   env = {
     ...(process.env as Record<string, string>),
     GNO_CONFIG_DIR: join(root, "config"),
@@ -103,7 +103,7 @@ test("--no-graph leaves the graph dirty with and without --paths-stdin; the next
   });
 
   // Targeted: the new target is indexed, but no edge is projected yet.
-  await writeFile(join(docs, "target.md"), "# Target\n");
+  await Bun.write(join(docs, "target.md"), "# Target\n");
   let run = gno(
     "target.md\n",
     "index",
@@ -121,7 +121,7 @@ test("--no-graph leaves the graph dirty with and without --paths-stdin; the next
   });
 
   // Whole collection: same contract.
-  await writeFile(join(docs, "c.md"), "# C\n\n[t](target.md)\n");
+  await Bun.write(join(docs, "c.md"), "# C\n\n[t](target.md)\n");
   run = gno(undefined, "index", "notes", "--no-graph", "--no-embed");
   expect(run.code).toBe(0);
   expect(await graph()).toEqual({
@@ -132,7 +132,7 @@ test("--no-graph leaves the graph dirty with and without --paths-stdin; the next
 
   // A graph-enabled targeted index of an unrelated path reconciles both
   // earlier changes, including sources it was not given.
-  await writeFile(join(docs, "d.md"), "# D\n");
+  await Bun.write(join(docs, "d.md"), "# D\n");
   run = gno("d.md\n", "index", "notes", "--paths-stdin", "--no-embed");
   expect(run.code).toBe(0);
   expect(await graph()).toEqual({
@@ -142,7 +142,7 @@ test("--no-graph leaves the graph dirty with and without --paths-stdin; the next
   });
 
   // A workspace reference whose normalization drops a trailing slash.
-  await writeFile(join(docs, "e.md"), "# E\n\nSee [[target/]].\n");
+  await Bun.write(join(docs, "e.md"), "# E\n\nSee [[target/]].\n");
   run = gno("e.md\n", "index", "notes", "--paths-stdin", "--no-embed");
   expect(run.code).toBe(0);
   expect((await graph()).edges).toEqual([
@@ -163,7 +163,7 @@ test("--no-graph leaves the graph dirty with and without --paths-stdin; the next
     "--no-embed"
   );
   expect(run.code).toBe(0);
-  await writeFile(join(docs, "d.md"), "# D\n\nchanged\n");
+  await Bun.write(join(docs, "d.md"), "# D\n\nchanged\n");
   run = gno("d.md\n", "index", "notes", "--paths-stdin", "--no-embed");
   expect(run.code).toBe(0);
   expect(await graph()).toEqual({
@@ -174,8 +174,8 @@ test("--no-graph leaves the graph dirty with and without --paths-stdin; the next
 
   // The workspace resolver keeps a basename's leading space.
   await mkdir(join(docs, "dir"), { recursive: true });
-  await writeFile(join(docs, "dir", " spaced.md"), "# Spaced\n");
-  await writeFile(join(docs, "f.md"), "# F\n\nSee [[dir/ spaced.md/]].\n");
+  await Bun.write(join(docs, "dir", " spaced.md"), "# Spaced\n");
+  await Bun.write(join(docs, "f.md"), "# F\n\nSee [[dir/ spaced.md/]].\n");
   run = gno(
     "dir/ spaced.md\nf.md\n",
     "index",
@@ -195,7 +195,7 @@ test("--no-graph leaves the graph dirty with and without --paths-stdin; the next
     "--no-embed"
   );
   expect(run.code).toBe(0);
-  await writeFile(join(docs, "d.md"), "# D\n\nchanged again\n");
+  await Bun.write(join(docs, "d.md"), "# D\n\nchanged again\n");
   run = gno("d.md\n", "index", "notes", "--paths-stdin", "--no-embed");
   expect(run.code).toBe(0);
   expect(await graph()).toEqual({
