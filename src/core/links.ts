@@ -138,22 +138,77 @@ export function* findWikiLinks(
 const LOGSEQ_EMBED_REGEX =
   /\{\{\s*embed\s+(\[\[[^\]]+\]\]|\(\([^)]+\)\))\s*\}\}/gi;
 
+/** A Markdown inline link opener `[text](`: offsets of `[` and of the `]`. */
+export interface MarkdownLinkOpener {
+  start: number;
+  textEnd: number;
+}
+
 /**
- * Markdown inline link opener: `[text](`, up to and including the `(`.
- * Captures: 1=text. The destination after `(` is read by
- * parseParenthesizedDestination, as CommonMark reads it.
- * Negative lookbehind to avoid image links ![]()
+ * Markdown inline link openers: `[text](`, up to and including the `(`. The
+ * destination after `(` is read by parseParenthesizedDestination, as
+ * CommonMark reads it. A `[` right after `!` (an image) never opens one.
  * Link text may contain balanced square brackets one level deep
  * (`[see [1]](note.md)`), as CommonMark allows; a backslash-escaped bracket
  * (`\]`, `\[`) in the text is literal and never opens or closes it.
+ *
+ * Matches exactly what
+ * `/(?<!!)\[((?:\\[\s\S]|[^[\]\\]|\[(?:\\[\s\S]|[^[\]\\])*\])*)\]\(/g`
+ * matches, in linear time. That regex rescanned the rest of the text from
+ * every `[`, so text with thousands of escaped brackets (`\[1\]`, common in
+ * converted HTML) took seconds to minutes. A backslash escapes the next
+ * character the same way from wherever a scan starts, so the unescaped
+ * brackets are found once; from each of them, where link text ends (a `]`,
+ * after skipping `[...]` pairs) is computed once, from the end backwards.
+ * `next(from)` returns the first opener at or after `from`, as the regex's
+ * `exec` with `lastIndex = from` would; `from` must not decrease.
  *
  * SCOPE LIMITATIONS:
  * - Only matches simple inline links [text](url)
  * - Does NOT match reference-style links [text][ref] or [text]
  * - Does NOT match autolinks <url> or bare URLs
  */
-const MARKDOWN_LINK_REGEX =
-  /(?<!!)\[((?:\\[\s\S]|[^[\]\\]|\[(?:\\[\s\S]|[^[\]\\])*\])*)\]\(/g;
+export function markdownLinkOpeners(markdown: string): {
+  next: (from: number) => MarkdownLinkOpener | null;
+} {
+  const brackets: number[] = [];
+  for (let i = 0; i < markdown.length; i += 1) {
+    const code = markdown.charCodeAt(i);
+    if (code === 92 /* \ */) {
+      i += 1;
+    } else if (code === 91 /* [ */ || code === 93 /* ] */) {
+      brackets.push(i);
+    }
+  }
+  // textEnds[k]: the `]` ending link text whose first bracket is brackets[k],
+  // or -1 when an unbalanced `[` (or the end) comes first.
+  const textEnds = new Int32Array(brackets.length + 1).fill(-1);
+  for (let k = brackets.length - 1; k >= 0; k -= 1) {
+    const at = brackets[k] ?? 0;
+    if (markdown.charCodeAt(at) === 93) {
+      textEnds[k] = at;
+    } else if (markdown.charCodeAt(brackets[k + 1] ?? at) === 93) {
+      textEnds[k] = textEnds[Math.min(k + 2, brackets.length)] ?? -1;
+    }
+  }
+  let k = 0;
+  return {
+    next(from) {
+      let start = markdown.indexOf("[", from);
+      while (start !== -1) {
+        if (start === 0 || markdown.charCodeAt(start - 1) !== 33 /* ! */) {
+          while (k < brackets.length && (brackets[k] ?? 0) <= start) k += 1;
+          const textEnd = textEnds[k] ?? -1;
+          if (textEnd !== -1 && markdown.charCodeAt(textEnd + 1) === 40) {
+            return { start, textEnd };
+          }
+        }
+        start = markdown.indexOf("[", start + 1);
+      }
+      return null;
+    },
+  };
+}
 
 /** Logseq alias destination at the `(`: `([[Target]])`. */
 const LOGSEQ_ALIAS_DESTINATION_REGEX = /\((\[\[[^)]*\]\])\)/y;
@@ -421,16 +476,18 @@ export function parseLinks(
   }
 
   // Parse markdown links
-  MARKDOWN_LINK_REGEX.lastIndex = 0;
+  const openers = markdownLinkOpeners(markdown);
+  let opener: MarkdownLinkOpener | null;
+  let searchFrom = 0;
 
-  while ((match = MARKDOWN_LINK_REGEX.exec(markdown)) !== null) {
-    const startOffset = match.index;
-    const parenOffset = startOffset + match[0].length - 1;
+  while ((opener = openers.next(searchFrom)) !== null) {
+    const startOffset = opener.start;
+    const parenOffset = opener.textEnd + 1;
 
     // `\[` is literal text in CommonMark: it cannot open a link. A link
     // may still start at a later `[` inside the text.
     if (isBackslashEscaped(markdown, startOffset)) {
-      MARKDOWN_LINK_REGEX.lastIndex = startOffset + 1;
+      searchFrom = startOffset + 1;
       continue;
     }
 
@@ -439,11 +496,11 @@ export function parseLinks(
     // (`[x](my note.md)`) or no closing parenthesis. It is plain text; a link
     // may still start at a later `[` inside the text.
     if (!destination) {
-      MARKDOWN_LINK_REGEX.lastIndex = startOffset + 1;
+      searchFrom = startOffset + 1;
       continue;
     }
     const endOffset = destination.endOffset;
-    MARKDOWN_LINK_REGEX.lastIndex = endOffset;
+    searchFrom = endOffset;
 
     // Skip if inside excluded range
     if (rangeIntersectsExcluded(startOffset, endOffset, excludedRanges)) {
@@ -451,7 +508,7 @@ export function parseLinks(
     }
 
     const raw = markdown.slice(startOffset, endOffset);
-    const linkText = match[1] ?? "";
+    const linkText = markdown.slice(startOffset + 1, opener.textEnd);
     const { url } = destination;
     if (!url) continue;
 
