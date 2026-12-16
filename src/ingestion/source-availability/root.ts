@@ -59,19 +59,27 @@ async function rootAccessError(root: string): Promise<Error | null> {
   }
 }
 
-/**
- * Null when the collection root is a directory this process may list and
- * enter; otherwise why not. Sync asks once per absent path (the root can
- * vanish mid-batch), so this never lists the root.
- */
+const unavailableMessage = (cause: Error | null): string | null =>
+  cause === null
+    ? null
+    : `Collection root could not be resolved (${cause.message}); indexed documents were kept`;
+
+/** Null when the collection root can be listed; otherwise why it cannot. */
 export async function unavailableRootMessage(
   root: string
 ): Promise<string | null> {
-  const cause = await rootAccessError(root);
-  if (cause === null) {
-    return null;
-  }
-  return `Collection root could not be resolved (${cause.message}); indexed documents were kept`;
+  return unavailableMessage(await rootListError(root));
+}
+
+/**
+ * Null when the collection root is still a directory this process may list
+ * and enter; otherwise why not. Checks without listing, for a root already
+ * listed moments ago (a sync batch lists it at its first absent path).
+ */
+export async function inaccessibleRootMessage(
+  root: string
+): Promise<string | null> {
+  return unavailableMessage(await rootAccessError(root));
 }
 
 /** "ENOENT: no such file or directory" from a filesystem error, path dropped. */

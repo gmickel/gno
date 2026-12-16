@@ -655,7 +655,7 @@ describe("markdownLinkOpeners", () => {
   const legacy =
     /(?<!!)\[((?:\\[\s\S]|[^[\]\\]|\[(?:\\[\s\S]|[^[\]\\])*\])*)\]\(/g;
 
-  test("matches exactly what the link-opener regex matched, from every resume point", () => {
+  test("matches exactly what the link-opener regex matched, from any offset", () => {
     const alphabet = "[[]]\\\\((!a \n";
     let seed = 4242;
     const random = (): number => {
@@ -668,11 +668,10 @@ describe("markdownLinkOpeners", () => {
       for (let index = 0; index < length; index += 1) {
         text += alphabet[Math.floor(random() * alphabet.length)];
       }
-      // parseLinks resumes just after a match's `[` or after its
-      // destination; random forward steps cover both.
+      // Resume points in random order, as one scanner answers them all.
       const openers = markdownLinkOpeners(text);
-      let from = 0;
-      while (from <= text.length) {
+      for (let call = 0; call < 8; call += 1) {
+        const from = Math.floor(random() * (text.length + 1));
         legacy.lastIndex = from;
         const match = legacy.exec(text);
         const expected = match
@@ -683,8 +682,6 @@ describe("markdownLinkOpeners", () => {
           from,
           opener: expected,
         });
-        if (!match) break;
-        from = match.index + 1 + Math.floor(random() * 4);
       }
     }
   });

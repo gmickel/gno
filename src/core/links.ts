@@ -154,14 +154,14 @@ export interface MarkdownLinkOpener {
  *
  * Matches exactly what
  * `/(?<!!)\[((?:\\[\s\S]|[^[\]\\]|\[(?:\\[\s\S]|[^[\]\\])*\])*)\]\(/g`
- * matches, in linear time. That regex rescanned the rest of the text from
- * every `[`, so text with thousands of escaped brackets (`\[1\]`, common in
- * converted HTML) took seconds to minutes. A backslash escapes the next
- * character the same way from wherever a scan starts, so the unescaped
+ * matches, without rescanning: that regex rescanned the rest of the text
+ * from every `[`, so text with thousands of escaped brackets (`\[1\]`,
+ * common in converted HTML) took seconds to minutes. A backslash escapes the
+ * next character the same way from wherever a scan starts, so the unescaped
  * brackets are found once; from each of them, where link text ends (a `]`,
  * after skipping `[...]` pairs) is computed once, from the end backwards.
  * `next(from)` returns the first opener at or after `from`, as the regex's
- * `exec` with `lastIndex = from` would; `from` must not decrease.
+ * `exec` with `lastIndex = from` would.
  *
  * SCOPE LIMITATIONS:
  * - Only matches simple inline links [text](url)
@@ -191,14 +191,23 @@ export function markdownLinkOpeners(markdown: string): {
       textEnds[k] = textEnds[Math.min(k + 2, brackets.length)] ?? -1;
     }
   }
-  let k = 0;
+  // The index of the first bracket after `offset`.
+  const firstBracketAfter = (offset: number): number => {
+    let low = 0;
+    let high = brackets.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if ((brackets[middle] ?? 0) <= offset) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  };
   return {
     next(from) {
       let start = markdown.indexOf("[", from);
       while (start !== -1) {
         if (start === 0 || markdown.charCodeAt(start - 1) !== 33 /* ! */) {
-          while (k < brackets.length && (brackets[k] ?? 0) <= start) k += 1;
-          const textEnd = textEnds[k] ?? -1;
+          const textEnd = textEnds[firstBracketAfter(start)] ?? -1;
           if (textEnd !== -1 && markdown.charCodeAt(textEnd + 1) === 40) {
             return { start, textEnd };
           }

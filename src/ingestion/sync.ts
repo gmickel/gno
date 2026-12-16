@@ -86,7 +86,10 @@ import {
   type SourceContentReaderPort,
   type SourceReadFailure,
 } from "./source-availability";
-import { unavailableRootMessage } from "./source-availability/root";
+import {
+  inaccessibleRootMessage,
+  unavailableRootMessage,
+} from "./source-availability/root";
 import { collectionToWalkConfig, DEFAULT_CHUNK_PARAMS } from "./types";
 import { defaultWalker } from "./walker";
 
@@ -1454,6 +1457,7 @@ export class SyncService {
       await this.resolveConfiguredRecordAdapters(collection);
     let cachedCollectionRoot: string | undefined;
     let rootUnavailable: string | null = null;
+    let rootListedThisBatch = false;
 
     const collectPreWriteSources = async (
       relPath: string,
@@ -1569,8 +1573,13 @@ export class SyncService {
           };
         }
         // A file is only proven deleted while its collection root can be
-        // listed. Checked per absence: the root can vanish mid-batch.
-        const rootError = await unavailableRootMessage(collection.path);
+        // listed. Checked per absence: the root can vanish mid-batch. Bun's
+        // opendir reads the whole directory, so a batch lists the root once,
+        // at its first absence, and later absences check it without listing.
+        const rootError = rootListedThisBatch
+          ? await inaccessibleRootMessage(collection.path)
+          : await unavailableRootMessage(collection.path);
+        rootListedThisBatch = rootError === null;
         if (rootError) {
           rootUnavailable = rootError;
           return {
@@ -1761,6 +1770,7 @@ export class SyncService {
     // or a duplicate relPath (so repeated paths see prior writes).
     let cursor = 0;
     while (cursor < relPaths.length) {
+      rootListedThisBatch = false;
       const preparedOps: PreparedPathOp[] = [];
       const batchSeen = new Set<string>();
       let pendingBytes = 0;
