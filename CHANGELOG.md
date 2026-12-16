@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A sync of paths that no longer exist (`gno index --paths-stdin`, the watcher) no longer lists the whole collection folder for each one. GNO still lists the folder before deleting a document whose file is gone, but once per batch of up to 250 paths, just before saving the batch. For each missing file it checks that the folder still exists and may be read and entered. On a folder of about 200,000 files, each missing path took about 80 ms before.
+- A sync of paths that no longer exist (`gno index --paths-stdin`, the watcher) no longer lists the whole collection folder for each one. GNO still lists the folder before deleting a document whose file is gone, but once per sync, at the first missing file. For later missing files it checks that the folder still exists and may be read and entered, and it lists the folder again after any of these checks fails. On a folder of about 200,000 files, each missing path took about 80 ms before.
 - Notes with thousands of escaped brackets (`\[`, `\]`), common in converted HTML and RTF, no longer take seconds to over a minute to scan for Markdown links, and no longer hit the per-file timeout. GNO finds where each link's text starts and ends in one pass over the note, and finds the same links as before.
 
 ## [2.21.0] - 2026-12-15

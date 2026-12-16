@@ -158,8 +158,6 @@ type PreparedPathOp =
       existingDoc: DocumentRow | null;
       recordDocuments: DocumentRow[];
       overrideResult?: FileSyncResult;
-      /** The file was missing; committed only after the root lists. */
-      absent?: true;
     }
   | {
       kind: "write";
@@ -279,25 +277,6 @@ function decideAction(
  * Check if path is a git repository (supports worktrees and submodules).
  * Uses git rev-parse which handles all git directory layouts.
  */
-/**
- * Stat a file again before its absence commits (Bun-native; a directory
- * stats too, unlike exists()). Null while it is still
- * missing; otherwise why the absence no longer holds.
- */
-async function absenceLapsed(absPath: string): Promise<string | null> {
-  try {
-    await Bun.file(absPath).stat();
-    return "File reappeared before its removal was committed; sync it again";
-  } catch (error) {
-    const code =
-      error && typeof error === "object" && "code" in error
-        ? String(error.code)
-        : undefined;
-    if (code === "ENOENT") return null;
-    return error instanceof Error ? error.message : "Failed to stat file";
-  }
-}
-
 async function isGitRepo(path: string): Promise<boolean> {
   try {
     const result = await Bun.$`git -C ${path} rev-parse --is-inside-work-tree`
@@ -1478,6 +1457,8 @@ export class SyncService {
       await this.resolveConfiguredRecordAdapters(collection);
     let cachedCollectionRoot: string | undefined;
     let rootUnavailable: string | null = null;
+    // Whether the root listed at an earlier absence of this run.
+    let rootListed = false;
 
     const collectPreWriteSources = async (
       relPath: string,
@@ -1592,11 +1573,14 @@ export class SyncService {
             },
           };
         }
-        // A file is only proven deleted while its collection root can be
-        // listed. Bun's opendir reads the whole directory, so here the root
-        // is only checked with stat and access; the batch lists it once
-        // before committing its absences.
-        const rootError = await inaccessibleRootMessage(collection.path);
+        // A file is only proven deleted while its collection root is there.
+        // Bun's opendir reads the whole directory, so a run lists the root at
+        // its first absence and checks it with stat and access after that;
+        // any root error makes the next absence list it again.
+        const rootError = rootListed
+          ? await inaccessibleRootMessage(collection.path)
+          : await unavailableRootMessage(collection.path);
+        rootListed = rootError === null;
         if (rootError) {
           rootUnavailable = rootError;
           return {
@@ -1635,7 +1619,6 @@ export class SyncService {
           relPath,
           existingDoc,
           recordDocuments,
-          absent: true,
         };
       }
 
@@ -1804,31 +1787,6 @@ export class SyncService {
           pendingBytes += op.estimatedBytes;
           if (pendingBytes >= TX_BATCH_MAX_BYTES) {
             break;
-          }
-        }
-      }
-
-      // Absences commit only if the root lists now, and each file is still
-      // missing after that listing: a mount that was out while they were
-      // checked may be back.
-      if (preparedOps.some((op) => op.kind === "inactivate" && op.absent)) {
-        const rootError = await unavailableRootMessage(collection.path);
-        if (rootError) rootUnavailable = rootError;
-        for (const [index, op] of preparedOps.entries()) {
-          if (op.kind !== "inactivate" || !op.absent) continue;
-          const kept =
-            rootError ??
-            (await absenceLapsed(join(collection.path, op.relPath)));
-          if (kept) {
-            preparedOps[index] = {
-              kind: "done",
-              result: {
-                relPath: op.relPath,
-                status: "error",
-                errorCode: "SOURCE_AVAILABILITY_UNKNOWN",
-                errorMessage: kept,
-              },
-            };
           }
         }
       }

@@ -73,8 +73,8 @@ export async function unavailableRootMessage(
 
 /**
  * Null when the collection root is still a directory this process may list
- * and enter; otherwise why not. Checks without listing; a sync batch checks
- * each absent path this way and lists the root once before committing.
+ * and enter; otherwise why not. Checks without listing, for a root already
+ * listed earlier in the same sync (at its first absent path).
  */
 export async function inaccessibleRootMessage(
   root: string
