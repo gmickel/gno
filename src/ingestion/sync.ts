@@ -279,6 +279,24 @@ function decideAction(
  * Check if path is a git repository (supports worktrees and submodules).
  * Uses git rev-parse which handles all git directory layouts.
  */
+/**
+ * Stat a file again before its absence commits. Null while it is still
+ * missing; otherwise why the absence no longer holds.
+ */
+async function absenceLapsed(absPath: string): Promise<string | null> {
+  try {
+    await stat(absPath);
+    return "File reappeared before its removal was committed; sync it again";
+  } catch (error) {
+    const code =
+      error && typeof error === "object" && "code" in error
+        ? String(error.code)
+        : undefined;
+    if (code === "ENOENT") return null;
+    return error instanceof Error ? error.message : "Failed to stat file";
+  }
+}
+
 async function isGitRepo(path: string): Promise<boolean> {
   try {
     const result = await Bun.$`git -C ${path} rev-parse --is-inside-work-tree`
@@ -1797,6 +1815,29 @@ export class SyncService {
       }
 
       // Absences proven without listing commit only if the root still lists.
+      // Each is stat'ed again first, so every committed absence has a
+      // missing stat followed by a successful listing, as a listed one has.
+      if (
+        preparedOps.some(
+          (op) => op.kind === "inactivate" && op.provenWithoutListing
+        )
+      ) {
+        for (const [index, op] of preparedOps.entries()) {
+          if (op.kind !== "inactivate" || !op.provenWithoutListing) continue;
+          const lapsed = await absenceLapsed(join(collection.path, op.relPath));
+          if (lapsed) {
+            preparedOps[index] = {
+              kind: "done",
+              result: {
+                relPath: op.relPath,
+                status: "error",
+                errorCode: "SOURCE_AVAILABILITY_UNKNOWN",
+                errorMessage: lapsed,
+              },
+            };
+          }
+        }
+      }
       if (
         preparedOps.some(
           (op) => op.kind === "inactivate" && op.provenWithoutListing

@@ -21,8 +21,22 @@ let listingError: NodeJS.ErrnoException | null = null;
 let failFromListing = 0;
 const eio = (): NodeJS.ErrnoException =>
   Object.assign(new Error("EIO: i/o error, opendir"), { code: "EIO" });
+// Paths whose next stat reports ENOENT although the file is there, as a
+// mount that drops out for a moment does.
+const missingOnce = new Set<string>();
 void mock.module("node:fs/promises", () => ({
   ...realFs,
+  stat: (...args: Parameters<typeof realFs.stat>) => {
+    const path = String(args[0]);
+    if (missingOnce.delete(path)) {
+      return Promise.reject(
+        Object.assign(new Error(`ENOENT: no such file, stat '${path}'`), {
+          code: "ENOENT",
+        })
+      );
+    }
+    return realFs.stat(...args);
+  },
   opendir: (...args: Parameters<typeof realFs.opendir>) => {
     listings += 1;
     if (failFromListing > 0 && listings >= failFromListing) {
@@ -43,6 +57,7 @@ let collection: Collection;
 const service = new SyncService();
 
 beforeEach(async () => {
+  missingOnce.clear();
   listingError = null;
   failFromListing = 0;
   tempDir = await realFs.mkdtemp(join(tmpdir(), "gno-root-listing-"));
@@ -127,5 +142,26 @@ test("a root whose listing fails mid-batch keeps the absences checked after it",
     "SOURCE_AVAILABILITY_UNKNOWN",
   ]);
   expect(result.errors[0]?.message).toContain("EIO");
+  expect(await hits()).toBe(2);
+});
+
+test("a file that was missing for a moment is not removed when the root lists again", async () => {
+  await realFs.unlink(join(root, "n1.md"));
+  // n2 and n3 are there, but their first stat misses them.
+  for (const index of [2, 3]) missingOnce.add(join(root, `n${index}.md`));
+  listings = 0;
+  const result = await service.syncPaths(collection, store, [
+    "n1.md",
+    "n2.md",
+    "n3.md",
+  ]);
+  expect(result.filesMarkedInactive).toBe(1);
+  expect(result.files?.map((file) => file.errorCode)).toEqual([
+    undefined,
+    "SOURCE_AVAILABILITY_UNKNOWN",
+    "SOURCE_AVAILABILITY_UNKNOWN",
+  ]);
+  // Nothing proven without listing is left, so no second listing.
+  expect(listings).toBe(1);
   expect(await hits()).toBe(2);
 });
