@@ -17,10 +17,17 @@ import { safeRm } from "../helpers/cleanup";
 const realFs = { ...fsPromises };
 let listings = 0;
 let listingError: NodeJS.ErrnoException | null = null;
+// Listings from this one on (1-based) fail with EIO; 0 never.
+let failFromListing = 0;
+const eio = (): NodeJS.ErrnoException =>
+  Object.assign(new Error("EIO: i/o error, opendir"), { code: "EIO" });
 void mock.module("node:fs/promises", () => ({
   ...realFs,
   opendir: (...args: Parameters<typeof realFs.opendir>) => {
     listings += 1;
+    if (failFromListing > 0 && listings >= failFromListing) {
+      return Promise.reject(eio());
+    }
     if (listingError) return Promise.reject(listingError);
     return realFs.opendir(...args);
   },
@@ -37,6 +44,7 @@ const service = new SyncService();
 
 beforeEach(async () => {
   listingError = null;
+  failFromListing = 0;
   tempDir = await realFs.mkdtemp(join(tmpdir(), "gno-root-listing-"));
   root = join(tempDir, "drive");
   await realFs.mkdir(root);
@@ -62,6 +70,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   listingError = null;
+  failFromListing = 0;
   await store.close();
   await safeRm(tempDir);
 });
@@ -74,9 +83,7 @@ async function hits(): Promise<number> {
 
 test("absent paths keep their documents while the root cannot be listed", async () => {
   for (const index of [1, 2]) await realFs.unlink(join(root, `n${index}.md`));
-  listingError = Object.assign(new Error("EIO: i/o error, opendir"), {
-    code: "EIO",
-  });
+  listingError = eio();
   const result = await service.syncPaths(collection, store, ["n1.md", "n2.md"]);
   expect(result.filesMarkedInactive).toBe(0);
   expect(result.files?.map((file) => file.errorCode)).toEqual([
@@ -97,6 +104,28 @@ test("a batch of absent paths lists the root once", async () => {
     "n3.md",
   ]);
   expect(result.filesMarkedInactive).toBe(3);
-  expect(listings).toBe(1);
+  // At the first absence, and again before committing the other two.
+  expect(listings).toBe(2);
   expect(await hits()).toBe(0);
+});
+
+test("a root whose listing fails mid-batch keeps the absences checked after it", async () => {
+  for (const index of [1, 2, 3])
+    await realFs.unlink(join(root, `n${index}.md`));
+  listings = 0;
+  failFromListing = 2;
+  const result = await service.syncPaths(collection, store, [
+    "n1.md",
+    "n2.md",
+    "n3.md",
+  ]);
+  // n1 was proven by a listing; n2 and n3 only by stat and access.
+  expect(result.filesMarkedInactive).toBe(1);
+  expect(result.files?.map((file) => file.errorCode)).toEqual([
+    undefined,
+    "SOURCE_AVAILABILITY_UNKNOWN",
+    "SOURCE_AVAILABILITY_UNKNOWN",
+  ]);
+  expect(result.errors[0]?.message).toContain("EIO");
+  expect(await hits()).toBe(2);
 });

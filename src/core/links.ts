@@ -191,16 +191,18 @@ export function markdownLinkOpeners(markdown: string): {
       textEnds[k] = textEnds[Math.min(k + 2, brackets.length)] ?? -1;
     }
   }
-  // The index of the first bracket after `offset`.
+  // The first bracket after the last candidate; candidates mostly move
+  // forward (parseLinks never resumes before one), so it walks forward and
+  // restarts only when asked about an earlier offset.
+  let after = 0;
+  let afterOffset = -1;
   const firstBracketAfter = (offset: number): number => {
-    let low = 0;
-    let high = brackets.length;
-    while (low < high) {
-      const middle = (low + high) >>> 1;
-      if ((brackets[middle] ?? 0) <= offset) low = middle + 1;
-      else high = middle;
+    if (offset < afterOffset) after = 0;
+    afterOffset = offset;
+    while (after < brackets.length && (brackets[after] ?? 0) <= offset) {
+      after += 1;
     }
-    return low;
+    return after;
   };
   return {
     next(from) {

@@ -158,6 +158,8 @@ type PreparedPathOp =
       existingDoc: DocumentRow | null;
       recordDocuments: DocumentRow[];
       overrideResult?: FileSyncResult;
+      /** Absent while the root passed stat and access, not a listing. */
+      provenWithoutListing?: true;
     }
   | {
       kind: "write";
@@ -1574,9 +1576,11 @@ export class SyncService {
         }
         // A file is only proven deleted while its collection root can be
         // listed. Checked per absence: the root can vanish mid-batch. Bun's
-        // opendir reads the whole directory, so a batch lists the root once,
-        // at its first absence, and later absences check it without listing.
-        const rootError = rootListedThisBatch
+        // opendir reads the whole directory, so a batch lists the root at
+        // its first absence; later absences check it without listing, and
+        // the batch lists it again before committing them.
+        const provenWithoutListing = rootListedThisBatch;
+        const rootError = provenWithoutListing
           ? await inaccessibleRootMessage(collection.path)
           : await unavailableRootMessage(collection.path);
         rootListedThisBatch = rootError === null;
@@ -1618,6 +1622,7 @@ export class SyncService {
           relPath,
           existingDoc,
           recordDocuments,
+          ...(provenWithoutListing ? { provenWithoutListing } : {}),
         };
       }
 
@@ -1787,6 +1792,31 @@ export class SyncService {
           pendingBytes += op.estimatedBytes;
           if (pendingBytes >= TX_BATCH_MAX_BYTES) {
             break;
+          }
+        }
+      }
+
+      // Absences proven without listing commit only if the root still lists.
+      if (
+        preparedOps.some(
+          (op) => op.kind === "inactivate" && op.provenWithoutListing
+        )
+      ) {
+        const rootError = await unavailableRootMessage(collection.path);
+        if (rootError) {
+          rootUnavailable = rootError;
+          for (const [index, op] of preparedOps.entries()) {
+            if (op.kind === "inactivate" && op.provenWithoutListing) {
+              preparedOps[index] = {
+                kind: "done",
+                result: {
+                  relPath: op.relPath,
+                  status: "error",
+                  errorCode: "SOURCE_AVAILABILITY_UNKNOWN",
+                  errorMessage: rootError,
+                },
+              };
+            }
           }
         }
       }

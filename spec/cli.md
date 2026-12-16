@@ -379,8 +379,9 @@ is unhealthy so scripts can inspect the structured state.
 Status checks every configured collection root when it runs, so the report
 reflects the folder now, not the last sync. A root is unavailable when it
 cannot be listed (the check `gno update` uses before proving a file deleted:
-open the directory and read one entry; a path sync lists it once per batch and
-checks later missing files of the batch with `stat` and `access` as below). For `sourceAvailability: local`
+open the directory and read one entry; a path sync lists it at a batch's first
+missing file, checks the batch's later missing files with `stat` and `access`
+as below, and lists it again before committing them). For `sourceAvailability: local`
 collections the root is checked without listing it (`stat` as a directory, then
 read and search permission via `access`), so status never lists, and so never
 materializes, a dataless cloud folder; a partially present
