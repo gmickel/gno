@@ -19,25 +19,17 @@ let listings = 0;
 let listingError: NodeJS.ErrnoException | null = null;
 const eio = (): NodeJS.ErrnoException =>
   Object.assign(new Error("EIO: i/o error, opendir"), { code: "EIO" });
-// Paths that stat reports missing, although the file is there, until the
-// root has been listed this many times: a mount that drops out and recovers.
-const missingUntilListing = new Map<string, number>();
+// Files written back while the root is listed: a mount that was out while
+// the batch was prepared and is back by the time it commits.
+const backOnListing = new Map<string, string>();
 void mock.module("node:fs/promises", () => ({
   ...realFs,
-  stat: (...args: Parameters<typeof realFs.stat>) => {
-    const path = String(args[0]);
-    if (listings < (missingUntilListing.get(path) ?? 0)) {
-      return Promise.reject(
-        Object.assign(new Error(`ENOENT: no such file, stat '${path}'`), {
-          code: "ENOENT",
-        })
-      );
-    }
-    return realFs.stat(...args);
-  },
-  opendir: (...args: Parameters<typeof realFs.opendir>) => {
+  opendir: async (...args: Parameters<typeof realFs.opendir>) => {
     listings += 1;
-    if (listingError) return Promise.reject(listingError);
+    for (const [path, text] of backOnListing)
+      await realFs.writeFile(path, text);
+    backOnListing.clear();
+    if (listingError) throw listingError;
     return realFs.opendir(...args);
   },
 }));
@@ -52,7 +44,7 @@ let collection: Collection;
 const service = new SyncService();
 
 beforeEach(async () => {
-  missingUntilListing.clear();
+  backOnListing.clear();
   listingError = null;
   tempDir = await realFs.mkdtemp(join(tmpdir(), "gno-root-listing-"));
   root = join(tempDir, "drive");
@@ -128,11 +120,12 @@ test("a batch with no absences lists nothing", async () => {
 });
 
 test("a file that was missing for a moment is not removed when the root lists again", async () => {
-  await realFs.unlink(join(root, "n1.md"));
+  for (const index of [1, 2, 3])
+    await realFs.unlink(join(root, `n${index}.md`));
   listings = 0;
-  // n2 and n3 are there, but stat misses them until the listing at commit.
+  // n2 and n3 are back by the listing at commit.
   for (const index of [2, 3])
-    missingUntilListing.set(join(root, `n${index}.md`), 1);
+    backOnListing.set(join(root, `n${index}.md`), `# Note ${index}\n`);
   const result = await service.syncPaths(collection, store, [
     "n1.md",
     "n2.md",

@@ -280,12 +280,13 @@ function decideAction(
  * Uses git rev-parse which handles all git directory layouts.
  */
 /**
- * Stat a file again before its absence commits. Null while it is still
+ * Stat a file again before its absence commits (Bun-native; a directory
+ * stats too, unlike exists()). Null while it is still
  * missing; otherwise why the absence no longer holds.
  */
 async function absenceLapsed(absPath: string): Promise<string | null> {
   try {
-    await stat(absPath);
+    await Bun.file(absPath).stat();
     return "File reappeared before its removal was committed; sync it again";
   } catch (error) {
     const code =
