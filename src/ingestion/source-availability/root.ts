@@ -38,11 +38,36 @@ async function rootListError(root: string): Promise<Error | null> {
   }
 }
 
-/** Null when the collection root can be listed; otherwise why it cannot. */
+/**
+ * The error that stops using `root` as a directory this process may list and
+ * enter, or null, checked without listing it: Bun's `opendir` reads the whole
+ * directory, so on a root of 200,000 files one listing costs about 80 ms.
+ */
+async function rootAccessError(root: string): Promise<Error | null> {
+  try {
+    if (!(await stat(root)).isDirectory()) {
+      return Object.assign(new Error(`ENOTDIR: not a directory, '${root}'`), {
+        code: "ENOTDIR",
+      });
+    }
+    await access(root, constants.R_OK | constants.X_OK);
+    return null;
+  } catch (cause) {
+    return cause instanceof Error
+      ? cause
+      : new Error("the folder could not be checked", { cause });
+  }
+}
+
+/**
+ * Null when the collection root is a directory this process may list and
+ * enter; otherwise why not. Sync asks once per absent path (the root can
+ * vanish mid-batch), so this never lists the root.
+ */
 export async function unavailableRootMessage(
   root: string
 ): Promise<string | null> {
-  const cause = await rootListError(root);
+  const cause = await rootAccessError(root);
   if (cause === null) {
     return null;
   }
@@ -73,22 +98,11 @@ function describeRootError(cause: unknown): string {
 export async function checkCollectionRoot(
   collection: Pick<Collection, "path" | "sourceAvailability">
 ): Promise<CollectionRootError | null> {
-  let detail: string | null;
-  if (collection.sourceAvailability === "local") {
-    try {
-      if ((await stat(collection.path)).isDirectory()) {
-        await access(collection.path, constants.R_OK | constants.X_OK);
-        detail = null;
-      } else {
-        detail = "ENOTDIR: not a directory";
-      }
-    } catch (cause) {
-      detail = describeRootError(cause);
-    }
-  } else {
-    const cause = await rootListError(collection.path);
-    detail = cause === null ? null : describeRootError(cause);
-  }
+  const cause =
+    collection.sourceAvailability === "local"
+      ? await rootAccessError(collection.path)
+      : await rootListError(collection.path);
+  const detail = cause === null ? null : describeRootError(cause);
   if (detail === null) {
     return null;
   }

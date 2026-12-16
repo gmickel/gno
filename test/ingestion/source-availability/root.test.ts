@@ -10,6 +10,7 @@ import { createDefaultConfig } from "../../../src/config";
 import {
   checkCollectionRoot,
   checkCollectionRoots,
+  unavailableRootMessage,
 } from "../../../src/ingestion/source-availability/root";
 import { createGnoClient } from "../../../src/sdk";
 import { safeRm } from "../../helpers/cleanup";
@@ -49,6 +50,28 @@ test("a file in place of the root is not a directory", async () => {
       ?.message
   ).toContain("ENOTDIR");
 });
+
+test("sync's absence check names why a root cannot prove a file deleted", async () => {
+  const root = join(tempDir, "notes");
+  expect(await unavailableRootMessage(root)).toContain(
+    "Collection root could not be resolved (ENOENT"
+  );
+  await mkdir(root);
+  expect(await unavailableRootMessage(root)).toBeNull();
+  const file = join(tempDir, "file.md");
+  await Bun.write(file, "# not a folder\n");
+  expect(await unavailableRootMessage(file)).toContain("(ENOTDIR");
+});
+
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  "sync's absence check refuses a root it may not list",
+  async () => {
+    const root = join(tempDir, "locked");
+    await mkdir(root);
+    await chmod(root, 0o311);
+    expect(await unavailableRootMessage(root)).toContain("(EACCES");
+  }
+);
 
 test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
   "an unlistable root is unreadable, also when the collection is local-only",
