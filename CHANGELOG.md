@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A sync of paths that no longer exist (`gno index --paths-stdin`, the watcher) no longer lists the whole collection folder for each one. Before deleting such a document, GNO now checks that the folder exists and may be read and entered, without reading its contents. On a folder of about 200,000 files each absent path took about 80 ms before.
+- Finding Markdown links now takes time proportional to the note's length. Notes with thousands of escaped brackets (`\[`, `\]`), common in converted HTML and RTF, took seconds to over a minute per file and could hit the per-file timeout. The same links are found as before.
+
 ## [2.21.0] - 2026-12-15
 
 Thanks to @DanielKillenberger for contributing the graph indexing changes in #380.
