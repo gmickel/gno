@@ -158,8 +158,8 @@ type PreparedPathOp =
       existingDoc: DocumentRow | null;
       recordDocuments: DocumentRow[];
       overrideResult?: FileSyncResult;
-      /** Absent while the root passed stat and access, not a listing. */
-      provenWithoutListing?: true;
+      /** The file was missing; committed only after the root lists. */
+      absent?: true;
     }
   | {
       kind: "write";
@@ -1477,7 +1477,6 @@ export class SyncService {
       await this.resolveConfiguredRecordAdapters(collection);
     let cachedCollectionRoot: string | undefined;
     let rootUnavailable: string | null = null;
-    let rootListedThisBatch = false;
 
     const collectPreWriteSources = async (
       relPath: string,
@@ -1593,15 +1592,10 @@ export class SyncService {
           };
         }
         // A file is only proven deleted while its collection root can be
-        // listed. Checked per absence: the root can vanish mid-batch. Bun's
-        // opendir reads the whole directory, so a batch lists the root at
-        // its first absence; later absences check it without listing, and
-        // the batch lists it again before committing them.
-        const provenWithoutListing = rootListedThisBatch;
-        const rootError = provenWithoutListing
-          ? await inaccessibleRootMessage(collection.path)
-          : await unavailableRootMessage(collection.path);
-        rootListedThisBatch = rootError === null;
+        // listed. Bun's opendir reads the whole directory, so here the root
+        // is only checked with stat and access; the batch lists it once
+        // before committing its absences.
+        const rootError = await inaccessibleRootMessage(collection.path);
         if (rootError) {
           rootUnavailable = rootError;
           return {
@@ -1640,7 +1634,7 @@ export class SyncService {
           relPath,
           existingDoc,
           recordDocuments,
-          ...(provenWithoutListing ? { provenWithoutListing } : {}),
+          absent: true,
         };
       }
 
@@ -1793,7 +1787,6 @@ export class SyncService {
     // or a duplicate relPath (so repeated paths see prior writes).
     let cursor = 0;
     while (cursor < relPaths.length) {
-      rootListedThisBatch = false;
       const preparedOps: PreparedPathOp[] = [];
       const batchSeen = new Set<string>();
       let pendingBytes = 0;
@@ -1814,18 +1807,14 @@ export class SyncService {
         }
       }
 
-      // Absences proven without listing commit only if the root lists now,
-      // and each file is still missing after that listing: a mount that was
-      // out while they were checked may be back.
-      if (
-        preparedOps.some(
-          (op) => op.kind === "inactivate" && op.provenWithoutListing
-        )
-      ) {
+      // Absences commit only if the root lists now, and each file is still
+      // missing after that listing: a mount that was out while they were
+      // checked may be back.
+      if (preparedOps.some((op) => op.kind === "inactivate" && op.absent)) {
         const rootError = await unavailableRootMessage(collection.path);
         if (rootError) rootUnavailable = rootError;
         for (const [index, op] of preparedOps.entries()) {
-          if (op.kind !== "inactivate" || !op.provenWithoutListing) continue;
+          if (op.kind !== "inactivate" || !op.absent) continue;
           const kept =
             rootError ??
             (await absenceLapsed(join(collection.path, op.relPath)));
