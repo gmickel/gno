@@ -381,8 +381,8 @@ reflects the folder now, not the last sync. A root is unavailable when it
 cannot be listed (the check `gno update` uses before proving a file deleted:
 open the directory and read one entry; a path sync lists it at a batch's first
 missing file, checks the batch's later missing files with `stat` and `access`
-as below, and before committing them checks each with `stat` again, keeping
-any that is back, then lists the root again). For `sourceAvailability: local`
+as below, and before committing them lists it again, then checks each with
+`stat` again, keeping any that is back). For `sourceAvailability: local`
 collections the root is checked without listing it (`stat` as a directory, then
 read and search permission via `access`), so status never lists, and so never
 materializes, a dataless cloud folder; a partially present

@@ -1814,50 +1814,31 @@ export class SyncService {
         }
       }
 
-      // Absences proven without listing commit only if the root still lists.
-      // Each is stat'ed again first, so every committed absence has a
-      // missing stat followed by a successful listing, as a listed one has.
-      if (
-        preparedOps.some(
-          (op) => op.kind === "inactivate" && op.provenWithoutListing
-        )
-      ) {
-        for (const [index, op] of preparedOps.entries()) {
-          if (op.kind !== "inactivate" || !op.provenWithoutListing) continue;
-          const lapsed = await absenceLapsed(join(collection.path, op.relPath));
-          if (lapsed) {
-            preparedOps[index] = {
-              kind: "done",
-              result: {
-                relPath: op.relPath,
-                status: "error",
-                errorCode: "SOURCE_AVAILABILITY_UNKNOWN",
-                errorMessage: lapsed,
-              },
-            };
-          }
-        }
-      }
+      // Absences proven without listing commit only if the root lists now,
+      // and each file is still missing after that listing: a mount that was
+      // out while they were checked may be back.
       if (
         preparedOps.some(
           (op) => op.kind === "inactivate" && op.provenWithoutListing
         )
       ) {
         const rootError = await unavailableRootMessage(collection.path);
-        if (rootError) {
-          rootUnavailable = rootError;
-          for (const [index, op] of preparedOps.entries()) {
-            if (op.kind === "inactivate" && op.provenWithoutListing) {
-              preparedOps[index] = {
-                kind: "done",
-                result: {
-                  relPath: op.relPath,
-                  status: "error",
-                  errorCode: "SOURCE_AVAILABILITY_UNKNOWN",
-                  errorMessage: rootError,
-                },
-              };
-            }
+        if (rootError) rootUnavailable = rootError;
+        for (const [index, op] of preparedOps.entries()) {
+          if (op.kind !== "inactivate" || !op.provenWithoutListing) continue;
+          const kept =
+            rootError ??
+            (await absenceLapsed(join(collection.path, op.relPath)));
+          if (kept) {
+            preparedOps[index] = {
+              kind: "done",
+              result: {
+                relPath: op.relPath,
+                status: "error",
+                errorCode: "SOURCE_AVAILABILITY_UNKNOWN",
+                errorMessage: kept,
+              },
+            };
           }
         }
       }

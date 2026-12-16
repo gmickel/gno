@@ -21,14 +21,14 @@ let listingError: NodeJS.ErrnoException | null = null;
 let failFromListing = 0;
 const eio = (): NodeJS.ErrnoException =>
   Object.assign(new Error("EIO: i/o error, opendir"), { code: "EIO" });
-// Paths whose next stat reports ENOENT although the file is there, as a
-// mount that drops out for a moment does.
-const missingOnce = new Set<string>();
+// Paths that stat reports missing, although the file is there, until the
+// root has been listed this many times: a mount that drops out and recovers.
+const missingUntilListing = new Map<string, number>();
 void mock.module("node:fs/promises", () => ({
   ...realFs,
   stat: (...args: Parameters<typeof realFs.stat>) => {
     const path = String(args[0]);
-    if (missingOnce.delete(path)) {
+    if (listings < (missingUntilListing.get(path) ?? 0)) {
       return Promise.reject(
         Object.assign(new Error(`ENOENT: no such file, stat '${path}'`), {
           code: "ENOENT",
@@ -57,7 +57,7 @@ let collection: Collection;
 const service = new SyncService();
 
 beforeEach(async () => {
-  missingOnce.clear();
+  missingUntilListing.clear();
   listingError = null;
   failFromListing = 0;
   tempDir = await realFs.mkdtemp(join(tmpdir(), "gno-root-listing-"));
@@ -147,9 +147,10 @@ test("a root whose listing fails mid-batch keeps the absences checked after it",
 
 test("a file that was missing for a moment is not removed when the root lists again", async () => {
   await realFs.unlink(join(root, "n1.md"));
-  // n2 and n3 are there, but their first stat misses them.
-  for (const index of [2, 3]) missingOnce.add(join(root, `n${index}.md`));
   listings = 0;
+  // n2 and n3 are there, but stat misses them until the closing listing.
+  for (const index of [2, 3])
+    missingUntilListing.set(join(root, `n${index}.md`), 2);
   const result = await service.syncPaths(collection, store, [
     "n1.md",
     "n2.md",
@@ -161,7 +162,6 @@ test("a file that was missing for a moment is not removed when the root lists ag
     "SOURCE_AVAILABILITY_UNKNOWN",
     "SOURCE_AVAILABILITY_UNKNOWN",
   ]);
-  // Nothing proven without listing is left, so no second listing.
-  expect(listings).toBe(1);
+  expect(listings).toBe(2);
   expect(await hits()).toBe(2);
 });
