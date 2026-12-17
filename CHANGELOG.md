@@ -7,10 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.21.1] - 2026-12-17
+
+Thanks to @DanielKillenberger for both fixes in #382.
+
 ### Fixed
 
-- A sync of paths that no longer exist (`gno index --paths-stdin`, the watcher) no longer lists the whole collection folder for each one. GNO now lists the folder once per batch of up to 250 paths, just before the batch commits, and then looks for each missing file again. If the folder cannot be listed or a file is back, that path is reported as an error and its document is kept, so the watcher retries it. On a folder of about 200,000 files, each missing path took about 80 ms before.
-- Notes with thousands of escaped brackets (`\[`, `\]`), common in converted HTML and RTF, no longer take seconds to over a minute to scan for Markdown links, and no longer hit the per-file timeout. GNO finds where each link's text starts and ends in one pass over the note, and finds the same links as before.
+- Targeted syncs (`gno index --paths-stdin` and the watcher) process up to 250 paths per batch. If a batch contains missing files, GNO now lists the collection folder once and rechecks each missing path before committing that batch. If GNO cannot list the folder or confirm a file is still missing, it keeps the affected documents and reports an error so the watcher can retry. Previously, listing a folder of about 200,000 files took about 80 ms per missing path.
+- GNO now finds Markdown link openers in linear time, preserving the same links. Scanning notes with thousands of escaped brackets (`\[`, `\]`), common in converted HTML and RTF, could previously take over a minute and trigger the per-file timeout.
 
 ## [2.21.0] - 2026-12-15
 
@@ -3184,7 +3188,8 @@ Re-release of 1.0.2 with a CHANGELOG formatting fix so the Publish workflow's
 | 0.4.0   | 2026-01-01 | Web UI and REST API                        |
 | 0.1.0   | 2025-12-30 | Initial release with full search pipeline  |
 
-[Unreleased]: https://github.com/gmickel/gno/compare/v2.21.0...HEAD
+[Unreleased]: https://github.com/gmickel/gno/compare/v2.21.1...HEAD
+[2.21.1]: https://github.com/gmickel/gno/compare/v2.21.0...v2.21.1
 [2.21.0]: https://github.com/gmickel/gno/compare/v2.20.0...v2.21.0
 [2.20.0]: https://github.com/gmickel/gno/compare/v2.19.0...v2.20.0
 [2.19.0]: https://github.com/gmickel/gno/compare/v2.18.1...v2.19.0
