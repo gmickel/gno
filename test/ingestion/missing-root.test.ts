@@ -107,7 +107,7 @@ test("watcher-style path syncs keep documents while the root is missing", async 
   expect(await hits()).toBe(3);
 });
 
-test("a root that goes offline mid-batch keeps the rest", async () => {
+test("a root that goes offline mid-batch keeps the whole batch", async () => {
   await unlink(join(root, "n3.md"));
   // Each path lists its record documents first; the drive drops right
   // before the second path is examined.
@@ -119,8 +119,21 @@ test("a root that goes offline mid-batch keeps the rest", async () => {
     return list(...args);
   };
   const result = await service.syncPaths(collection, store, ["n3.md", "n1.md"]);
-  expect(result.filesMarkedInactive).toBe(1);
-  expect(result.files?.[1]?.errorCode).toBe("SOURCE_AVAILABILITY_UNKNOWN");
+  // The root is listed before the batch commits: n3's deletion waits too.
+  expect(result.filesMarkedInactive).toBe(0);
+  expect(result.files?.map((file) => file.errorCode)).toEqual([
+    "SOURCE_AVAILABILITY_UNKNOWN",
+    "SOURCE_AVAILABILITY_UNKNOWN",
+  ]);
+  expect(await hits()).toBe(3);
+
+  // Back online, a retry removes only the deleted file.
+  await rename(`${root}.offline`, root);
+  const retried = await service.syncPaths(collection, store, [
+    "n3.md",
+    "n1.md",
+  ]);
+  expect(retried.filesMarkedInactive).toBe(1);
   expect(await hits()).toBe(2);
 });
 

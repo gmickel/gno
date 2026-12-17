@@ -271,6 +271,25 @@ function decideAction(
 }
 
 /**
+ * Look for an apparently missing file again. Null while it is still missing;
+ * otherwise why its absence is not proven. Uses stat, not exists(), which
+ * reports a directory as absent.
+ */
+async function absenceLapsed(absPath: string): Promise<string | null> {
+  try {
+    await Bun.file(absPath).stat();
+    return "File reappeared during the sync; sync it again";
+  } catch (error) {
+    const code =
+      error && typeof error === "object" && "code" in error
+        ? String(error.code)
+        : undefined;
+    if (code === "ENOENT") return null;
+    return error instanceof Error ? error.message : "Failed to stat file";
+  }
+}
+
+/**
  * Check if path is a git repository (supports worktrees and submodules).
  * Uses git rev-parse which handles all git directory layouts.
  */
@@ -1454,6 +1473,8 @@ export class SyncService {
       await this.resolveConfiguredRecordAdapters(collection);
     let cachedCollectionRoot: string | undefined;
     let rootUnavailable: string | null = null;
+    /** Paths the current batch found missing (ENOENT), not yet proven. */
+    const batchAbsences = new Set<string>();
 
     const collectPreWriteSources = async (
       relPath: string,
@@ -1568,21 +1589,9 @@ export class SyncService {
             },
           };
         }
-        // A file is only proven deleted while its collection root can be
-        // listed. Checked per absence: the root can vanish mid-batch.
-        const rootError = await unavailableRootMessage(collection.path);
-        if (rootError) {
-          rootUnavailable = rootError;
-          return {
-            kind: "done",
-            result: {
-              relPath,
-              status: "error",
-              errorCode: "SOURCE_AVAILABILITY_UNKNOWN",
-              errorMessage: rootError,
-            },
-          };
-        }
+        // Only apparently missing: the batch checks the root and this file
+        // again before it commits, whether or not anything is indexed here.
+        batchAbsences.add(relPath);
         const preCollectFailed = await collectPreWriteSources(
           relPath,
           existingDoc,
@@ -1763,6 +1772,7 @@ export class SyncService {
     while (cursor < relPaths.length) {
       const preparedOps: PreparedPathOp[] = [];
       const batchSeen = new Set<string>();
+      batchAbsences.clear();
       let pendingBytes = 0;
       while (cursor < relPaths.length && preparedOps.length < TX_BATCH_SIZE) {
         const relPath = relPaths[cursor];
@@ -1778,6 +1788,32 @@ export class SyncService {
           if (pendingBytes >= TX_BATCH_MAX_BYTES) {
             break;
           }
+        }
+      }
+
+      // A missing file proves nothing while its mount is out. List the root
+      // once for the batch (Bun's opendir reads the whole directory), then
+      // look for each missing file again: a mount that was out while they
+      // were examined may be back. A path that fails either check is an
+      // error, so callers such as the watcher retry it.
+      if (batchAbsences.size > 0) {
+        const rootError = await unavailableRootMessage(collection.path);
+        if (rootError) rootUnavailable = rootError;
+        for (const [index, op] of preparedOps.entries()) {
+          const relPath = op.kind === "done" ? op.result.relPath : op.relPath;
+          if (!batchAbsences.has(relPath)) continue;
+          const unproven =
+            rootError ?? (await absenceLapsed(join(collection.path, relPath)));
+          if (unproven === null) continue;
+          preparedOps[index] = {
+            kind: "done",
+            result: {
+              relPath,
+              status: "error",
+              errorCode: "SOURCE_AVAILABILITY_UNKNOWN",
+              errorMessage: unproven,
+            },
+          };
         }
       }
 

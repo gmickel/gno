@@ -8,6 +8,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   findWikiLinks,
+  markdownLinkOpeners,
   normalizeMarkdownPath,
   normalizeWikiName,
   parseLinks,
@@ -646,5 +647,69 @@ describe("findWikiLinks", () => {
         matches: expected,
       });
     }
+  });
+});
+
+describe("markdownLinkOpeners", () => {
+  // The regex parseLinks used before; its matches are the specification.
+  const legacy =
+    /(?<!!)\[((?:\\[\s\S]|[^[\]\\]|\[(?:\\[\s\S]|[^[\]\\])*\])*)\]\(/g;
+
+  test("matches exactly what the link-opener regex matched, from any offset", () => {
+    const alphabet = "[[]]\\\\((!a \n";
+    let seed = 4242;
+    const random = (): number => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return seed / 2_147_483_648;
+    };
+    for (let sample = 0; sample < 4000; sample += 1) {
+      const length = Math.floor(random() * 40);
+      let text = "";
+      for (let index = 0; index < length; index += 1) {
+        text += alphabet[Math.floor(random() * alphabet.length)];
+      }
+      // Resume points in random order, as one scanner answers them all.
+      const openers = markdownLinkOpeners(text);
+      for (let call = 0; call < 8; call += 1) {
+        const from = Math.floor(random() * (text.length + 1));
+        legacy.lastIndex = from;
+        const match = legacy.exec(text);
+        const expected = match
+          ? { start: match.index, textEnd: match.index + match[0].length - 2 }
+          : null;
+        expect({ text, from, opener: openers.next(from) }).toEqual({
+          text,
+          from,
+          opener: expected,
+        });
+      }
+    }
+  });
+
+  test("finds a link after 20,000 escaped brackets in linear time", () => {
+    // Converted HTML escapes literal brackets; the regex backtracked over the
+    // rest of the text from each one (over 50 s at this size).
+    const markdown = `${"Note \\[ref\\] text. ".repeat(20_000)}[last](last.md)`;
+    const started = performance.now();
+    const links = parseLinks(
+      markdown,
+      buildLineOffsets(markdown),
+      getExcludedRanges(markdown)
+    );
+    const elapsed = performance.now() - started;
+    expect(links.map((link) => link.targetRef)).toEqual(["last.md"]);
+    expect(elapsed).toBeLessThan(2000);
+  });
+
+  test("unclosed brackets do not hide a later link with nested text", () => {
+    const markdown = `${"[a [b [c ".repeat(5000)}\n[see [1]](note.md) and ![img](x.png)`;
+    const links = parseLinks(
+      markdown,
+      buildLineOffsets(markdown),
+      getExcludedRanges(markdown)
+    );
+    expect(links.map((link) => [link.targetRef, link.displayText])).toEqual([
+      ["note.md", "see [1]"],
+    ]);
   });
 });
