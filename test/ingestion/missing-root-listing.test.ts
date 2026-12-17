@@ -167,3 +167,17 @@ test("a root that fails and recovers is listed again at the next absence", async
   expect(recovered?.errorCode).toBe("SOURCE_AVAILABILITY_UNKNOWN");
   expect(recovered?.errorMessage).toContain("EIO");
 });
+
+test("missing paths that were never indexed report the unlistable root", async () => {
+  listingError = eio();
+  const neverIndexed = ["new-1.md", "new-2.md"];
+  const result = await service.syncPaths(collection, store, neverIndexed);
+  // Nothing to remove, but each is still checked: the failed listing leaves
+  // the root unproven, so the second lists again.
+  expect(listings).toBe(2);
+  expect(result.files?.map((file) => file.errorCode)).toEqual([
+    "SOURCE_AVAILABILITY_UNKNOWN",
+    "SOURCE_AVAILABILITY_UNKNOWN",
+  ]);
+  expect(result.errors[0]?.message).toContain("EIO");
+});
