@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `gno vec gc --strict` removes every stored vector whose own document is gone or changed, even when another active document with the same content would keep it under the default rule. In an index whose collections are partly keyword-only (indexed, never embedded), those collections' copies of deleted notes kept the notes' vectors indefinitely, and no command could remove them. A document that would have reused such a vector is embedded again by its next `gno embed`. The default `gno vec gc` is unchanged. When a strict run removes at least one vector for every 4 it keeps in a partition, it leaves the vector indexes alone while removing, then rebuilds both the float32 and the bit coarse vec0 tables from the vectors that stay, as `gno vec rebuild` does. Deleting vec0 rows one by one frees no space until a whole 1,024-row chunk is empty. On a synthetic index of 200,000 vectors of 1,024 dimensions, 1,000 of them owned, the strict run took 24 s and left 1 of 196 vec0 chunks; deleting rows one by one took 44 s and left 195. Stopping a strict run at any point is safe: searches read the stored vectors directly until the rebuild commits, and running the command again finishes the job. `--dry-run --strict` reports what a strict run would remove and rebuild; `--json` adds `liveness` and a per-partition `rebuilt`. Removal frees pages inside the database file but does not shrink it; compaction stays a separate step.
+
 ## [2.21.1] - 2026-12-17
 
 Thanks to @DanielKillenberger for both fixes in #382.

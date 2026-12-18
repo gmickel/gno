@@ -6,6 +6,7 @@ import { assertInvalid, assertValid, loadSchema } from "./validator";
 const REPORT = {
   success: true as const,
   dryRun: false,
+  liveness: "strict" as const,
   partitions: [
     {
       id: "a".repeat(64),
@@ -16,6 +17,7 @@ const REPORT = {
       examined: 10,
       variants: 3,
       bytes: 4608,
+      rebuilt: true,
     },
     {
       id: "b".repeat(64),
@@ -26,6 +28,7 @@ const REPORT = {
       examined: 0,
       variants: 0,
       bytes: 0,
+      rebuilt: false,
       skipped: "sqlite-vec is unavailable",
     },
   ],
@@ -54,5 +57,6 @@ describe("vec-gc schema", () => {
     expect(assertInvalid({ ...report, extra: 1 }, schema)).toBe(true);
     const { freeBytes: _f, ...missing } = report;
     expect(assertInvalid(missing, schema)).toBe(true);
+    expect(assertInvalid({ ...report, liveness: "loose" }, schema)).toBe(true);
   });
 });

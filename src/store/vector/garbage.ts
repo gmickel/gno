@@ -8,7 +8,9 @@
  * partition's model. That covers every valid active owner, in any
  * collection, and identical content that is active but not re-bound yet (a
  * moved file before the next embed), which embedding reuses by input hash.
- * Everything else is collectible.
+ * Everything else is collectible. `gno vec gc --strict` keeps only variants
+ * with a valid owner, and rebuilds the vec0 tables when it removes most of a
+ * partition (see collectPartitionStrict).
  *
  * Evaluation needs only the database and the partition's stored model; it
  * never constructs a `VectorVariantStore`, whose constructor creates
@@ -28,6 +30,7 @@ import {
   hasNullCosineColumn,
   markMirrorClean,
   type NullCosineMark,
+  rebuildPartitionIndexWithDetails,
 } from "./partition-index";
 import { provenOwners, vectorProofKey } from "./proof-cache";
 import {
@@ -59,6 +62,17 @@ export const AUTO_VECTOR_GC_BUDGET_MS = 250;
  * embedding. `gno vec gc` collects at once.
  */
 export const AUTO_VECTOR_GC_GRACE_SECONDS = 7 * 24 * 60 * 60;
+/**
+ * A strict run rebuilds a partition's vec0 tables instead of deleting their
+ * rows one by one once it removes at least one variant for every this many
+ * it keeps (a fifth of the partition). On sqlite-vec 0.1.9 (50,000 rows,
+ * random rows deleted in id order, 500 per transaction, against dropping the
+ * table and inserting the kept rows) both take the same time at about a
+ * fifth removed with 1,024 dimensions and about 6% with 384; beyond that the
+ * rebuild is faster, and only it frees the chunks (1,024 rows each) that
+ * still hold a row.
+ */
+export const STRICT_REBUILD_RATIO = 4;
 
 /** The partition fields evaluation and removal need. */
 export interface GcPartition {
@@ -102,12 +116,18 @@ export interface PartitionGcResult {
   variants: number;
   /** Stored embedding bytes of those variants: sum(length(embedding)). */
   bytes: number;
+  /**
+   * The vec0 tables were (dry run: would be) rebuilt from the kept variants
+   * instead of losing rows one by one. Only strict runs rebuild.
+   */
+  rebuilt: boolean;
   /** Why the partition was not processed; absent when it was. */
   skipped?: string;
 }
 
 export interface VectorGcReport {
   dryRun: boolean;
+  liveness: GcLiveness;
   partitions: PartitionGcResult[];
   /** Totals over processed partitions. */
   variants: number;
@@ -532,18 +552,129 @@ const legacyVectorCount = (db: Database): number =>
     : 0;
 
 /**
+ * Whether the partition's float32 vec0 index (its bit coarse index when it
+ * has no float32 one) is not recorded as matching its variants. A strict run
+ * that removes variants without touching vec0 leaves it so (the variant
+ * delete triggers clear both marks) until its rebuild commits.
+ */
+function mirrorStale(db: Database, partitionId: string): boolean {
+  if (tableExists(db, mirrorTable(partitionId))) {
+    if (!tableExists(db, "vector_mirror_state")) return true;
+    const mark = db
+      .query<{ dirty: number }, [string]>(
+        "SELECT dirty FROM vector_mirror_state WHERE partition_id = ?"
+      )
+      .get(partitionId);
+    return mark?.dirty !== 0;
+  }
+  return (
+    hasV2Table(db, partitionId) &&
+    readV2MirrorState(db, partitionId)?.dirty !== 0
+  );
+}
+
+/**
+ * Strict collection of one partition. The first pass only reads: it finds
+ * every variant without a valid owner. When the partition has vec0 tables and
+ * the removal is large against what stays (STRICT_REBUILD_RATIO), or a cut
+ * run left the tables stale, the variants are removed without touching vec0
+ * and both vec0 tables are rebuilt from the kept variants at the end;
+ * otherwise each batch removes its vec0 rows as the default rule does.
+ * Removal batches re-validate their variants in their own immediate
+ * transaction. A run cut at any point leaves committed batches removed and,
+ * on the rebuild path, the vec0 marks stale, so searches read the stored
+ * variants exactly until the next run removes the rest and rebuilds.
+ */
+function collectPartitionStrict(
+  db: Database,
+  row: StoredPartitionRow,
+  access: "mirror" | "none",
+  options: { dryRun: boolean; batchSize: number },
+  result: PartitionGcResult
+): void {
+  const partition = { partitionId: row.partition_id, model: row.model };
+  // Ids only: a partition may hold millions of unowned variants.
+  const garbage: number[] = [];
+  let garbageBytes = 0;
+  let after = 0;
+  for (;;) {
+    const page = variantPage(db, row.partition_id, after, options.batchSize);
+    if (page.length === 0) break;
+    after = page.at(-1)!.variant_id;
+    result.examined += page.length;
+    const proofs = provenOwners(db, false);
+    for (const v of collectible(db, partition, page, proofs, "strict")) {
+      garbage.push(v.variant_id);
+      garbageBytes += v.bytes;
+    }
+    if (page.length < options.batchSize) break;
+  }
+  const kept = result.examined - garbage.length;
+  result.rebuilt =
+    access === "mirror" &&
+    ((garbage.length > 0 && garbage.length * STRICT_REBUILD_RATIO >= kept) ||
+      mirrorStale(db, row.partition_id));
+  if (options.dryRun) {
+    result.variants = garbage.length;
+    result.bytes = garbageBytes;
+    return;
+  }
+
+  for (let start = 0; start < garbage.length; start += options.batchSize) {
+    const ids = garbage.slice(start, start + options.batchSize);
+    db.transaction(() => {
+      const removable = collectible(
+        db,
+        partition,
+        variantsById(db, row.partition_id, ids),
+        provenOwners(db, false),
+        "strict"
+      );
+      const removeIds = removable.map((v) => v.variant_id);
+      if (result.rebuilt)
+        removeVariants(db, row.partition_id, removeIds, "none");
+      else removeKeepingMirror(db, row.partition_id, removeIds, access);
+      dequeue(db, row.partition_id, ids);
+      for (const v of removable) {
+        result.variants += 1;
+        result.bytes += v.bytes;
+      }
+    }).immediate();
+  }
+  if (result.rebuilt)
+    rebuildPartitionIndexWithDetails(db, {
+      partitionId: row.partition_id,
+      dimensions: row.dimensions,
+    });
+  // Every variant left has a valid owner: nothing queued here is collectible.
+  if (hasQueue(db))
+    db.transaction(() => {
+      db.run("DELETE FROM vector_gc_candidates WHERE partition_id = ?", [
+        row.partition_id,
+      ]);
+    }).immediate();
+}
+
+/**
  * Collect (or, with `dryRun`, count) unowned variants in every stored
- * partition. A dry run reads one snapshot and writes nothing; it works on a
- * read-only connection and on any schema with vector partitions. A real run
- * expects the caller to hold the index write lease and processes each
- * partition in bounded batches, each its own immediate transaction that
- * re-selects and re-validates its variants.
+ * partition, by the `reuse` rule unless `liveness` is `"strict"`. A dry run
+ * reads one snapshot and writes nothing; it works on a read-only connection
+ * and on any schema with vector partitions. A real run expects the caller to
+ * hold the index write lease and processes each partition in bounded batches,
+ * each its own immediate transaction that re-selects and re-validates its
+ * variants.
  */
 export function runVectorGc(
   db: Database,
-  options: { dryRun: boolean; vecLoaded: boolean; batchSize?: number }
+  options: {
+    dryRun: boolean;
+    vecLoaded: boolean;
+    batchSize?: number;
+    liveness?: GcLiveness;
+  }
 ): VectorGcReport {
   const batchSize = options.batchSize ?? VECTOR_GC_BATCH_SIZE;
+  const liveness = options.liveness ?? "reuse";
   const evaluatePartition = (row: StoredPartitionRow): PartitionGcResult => {
     const result: PartitionGcResult = {
       id: row.partition_id,
@@ -557,11 +688,22 @@ export function runVectorGc(
       examined: 0,
       variants: 0,
       bytes: 0,
+      rebuilt: false,
     };
     const access = mirrorAccess(db, row.partition_id, options.vecLoaded);
     if (access === "unsafe") {
       result.skipped =
         "sqlite-vec is unavailable; its vec0 index cannot be kept in step";
+      return result;
+    }
+    if (liveness === "strict") {
+      collectPartitionStrict(
+        db,
+        row,
+        access,
+        { dryRun: options.dryRun, batchSize },
+        result
+      );
       return result;
     }
     const partition = { partitionId: row.partition_id, model: row.model };
@@ -617,6 +759,7 @@ export function runVectorGc(
       }).immediate();
     return {
       dryRun: options.dryRun,
+      liveness,
       partitions,
       variants: partitions.reduce((sum, p) => sum + p.variants, 0),
       bytes: partitions.reduce((sum, p) => sum + p.bytes, 0),

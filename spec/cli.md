@@ -3266,7 +3266,7 @@ partition (active, shadow and legacy-keyed).
 **Synopsis:**
 
 ```bash
-gno vec gc [--dry-run] [--json] [--lock-wait <duration>] [--no-wait]
+gno vec gc [--dry-run] [--strict] [--json] [--lock-wait <duration>] [--no-wait]
 ```
 
 A variant is kept while an active document whose content matches one of its
@@ -3278,12 +3278,38 @@ is removed together with its owner bindings and its vec0 index row. Each
 partition is processed in batches of 500 variants, each its own write
 transaction that re-reads and re-validates its variants; searches see a batch
 entirely or not at all. Partition state and activation never change; a vector
-index recorded as current stays current and one recorded as stale stays stale.
+index recorded as current stays current and one recorded as stale stays stale
+(unless a `--strict` run rebuilds it, below).
 A partition whose vec0 index exists while sqlite-vec cannot load is skipped
 with `skipped`, never partly changed.
 
+`--strict` keeps a variant only through a valid owner: its own binding's
+document is active and still produces the variant's input. Identical content
+in another active document no longer keeps it, so a collection that is only
+searched by keyword (indexed, never embedded) cannot hold vectors alive
+whose own documents were deleted; a document whose vector goes this way is
+embedded again by its next `gno embed`. A strict run first reads the
+partition to find its unowned variants, then removes them in the same
+re-validated batches. When a partition has vec0 tables and the run removes at
+least one variant for every 4 it keeps, or a cut strict run left those tables
+stale, the batches leave vec0 alone and the run then rebuilds both the
+float32 and the bit coarse vec0 tables from the kept variants (as
+`gno vec rebuild` does, for any partition), so the time spent on vec0 is
+proportional to what stays and the tables end up compact; `rebuilt` reports
+this per partition. Otherwise vec0 rows are deleted one by one, as without
+`--strict`. A strict run leaves no queued candidate for the partitions it
+processed. The default (without `--strict`) is unchanged.
+
+A run cut at any point (signal, timeout, crash) leaves a consistent index.
+Reading the partition writes nothing; each removal batch and the rebuild
+are single transactions that commit entirely or not at all. Between the
+first removal batch and the end of the rebuild, the vec0 tables are marked
+stale and searches read the stored vectors exactly instead; running the
+command again removes what is left and rebuilds.
+
 `--dry-run` opens the index read-only (no schema migration, no write lease)
-and reports, from one snapshot, what a real run would remove. Legacy
+and reports, from one snapshot, what a real run would remove (with
+`--strict`, also which partitions it would rebuild). Legacy
 `content_vectors` rows are not collected (`gno cleanup` removes orphaned ones,
 `gno vec prune` superseded ones); their count is reported as
 `legacyContentVectors`.
@@ -3294,7 +3320,8 @@ Deleting rows makes database pages reusable without shrinking the file:
 reuses before growing the file. Compaction is a separate, explicit step
 (`gno vec prune --vacuum`, which first prunes superseded legacy vector
 tables and rows, or `VACUUM` by hand, see docs/CLI.md); `vec gc` never
-compacts.
+compacts. A strict rebuild frees the removed vec0 chunks inside the file too;
+it still does not shrink it.
 
 JSON output conforms to
 [`vec-gc.schema.json`](./output-schemas/vec-gc.schema.json):
@@ -3302,6 +3329,7 @@ JSON output conforms to
 ```json
 {
   "dryRun": false,
+  "liveness": "reuse",
   "partitions": [
     {
       "id": "9a8b7c6d5e4f…",
@@ -3311,7 +3339,8 @@ JSON output conforms to
       "legacy": false,
       "examined": 12000,
       "variants": 8000,
-      "bytes": 12288000
+      "bytes": 12288000,
+      "rebuilt": false
     }
   ],
   "variants": 8000,
