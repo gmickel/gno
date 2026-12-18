@@ -144,10 +144,11 @@ test("vec gc --strict removes vectors only keyword-only copies keep, searches un
 
   // The default rule keeps both: the copies have the same content and title.
   const reuse = await cli("vec", "gc", "--dry-run", "--json");
-  expect(JSON.parse(reuse.out)).toMatchObject({
-    liveness: "reuse",
-    variants: 0,
-  });
+  const reuseReport = JSON.parse(reuse.out);
+  expect(reuseReport).toMatchObject({ variants: 0 });
+  // The default report keeps its original shape: no strict-only fields.
+  expect(reuseReport).not.toHaveProperty("liveness");
+  expect(reuseReport.partitions[0]).not.toHaveProperty("rebuilt");
 
   const dbPath = getIndexDbPath();
   const bytes = await Bun.file(dbPath).bytes();

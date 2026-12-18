@@ -2506,7 +2506,7 @@ gno vec prune --vacuum      # Prune and run in-place SQLite VACUUM to shrink the
   `gno embed`. When a run removes a fifth of a partition or more (at least
   one vector for every 4 it keeps), it rebuilds the partition's vector
   indexes from the vectors that stay instead of deleting their rows one by
-  one, and they end up compact (`rebuilt` in `--json`). Removing 199,000 of
+  one, and they end up compact (`rebuilt` in a strict `--json` report). Removing 199,000 of
   200,000 vectors of 1,024 dimensions took 24 s this way, against 44 s
   deleting rows, which freed 0.8 GB less inside the file. Stopping a strict run
   at any point (Ctrl-C, a timeout, a crash) is safe: search keeps working,

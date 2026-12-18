@@ -117,17 +117,19 @@ export interface PartitionGcResult {
   /** Stored embedding bytes of those variants: sum(length(embedding)). */
   bytes: number;
   /**
-   * The vec0 tables were (dry run: would be) rebuilt from the kept variants
-   * instead of losing rows one by one. Only strict runs rebuild.
+   * Strict runs only: the vec0 tables were (dry run: would be) rebuilt from
+   * the kept variants instead of losing rows one by one. Absent on default
+   * runs, whose report keeps its original shape.
    */
-  rebuilt: boolean;
+  rebuilt?: boolean;
   /** Why the partition was not processed; absent when it was. */
   skipped?: string;
 }
 
 export interface VectorGcReport {
   dryRun: boolean;
-  liveness: GcLiveness;
+  /** `"strict"` on strict runs; absent on default (`reuse`) runs. */
+  liveness?: "strict";
   partitions: PartitionGcResult[];
   /** Totals over processed partitions. */
   variants: number;
@@ -688,7 +690,7 @@ export function runVectorGc(
       examined: 0,
       variants: 0,
       bytes: 0,
-      rebuilt: false,
+      ...(liveness === "strict" ? { rebuilt: false } : {}),
     };
     const access = mirrorAccess(db, row.partition_id, options.vecLoaded);
     if (access === "unsafe") {
@@ -759,7 +761,7 @@ export function runVectorGc(
       }).immediate();
     return {
       dryRun: options.dryRun,
-      liveness,
+      ...(liveness === "strict" ? { liveness } : {}),
       partitions,
       variants: partitions.reduce((sum, p) => sum + p.variants, 0),
       bytes: partitions.reduce((sum, p) => sum + p.bytes, 0),

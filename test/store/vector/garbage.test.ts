@@ -852,8 +852,10 @@ test("strict liveness removes a vector only unbound identical content keeps, in 
   unboundCopy(db);
 
   const reuse = runVectorGc(db, { dryRun: true, vecLoaded: true });
-  expect(reuse).toMatchObject({ liveness: "reuse", variants: 0 });
-  expect(reuse.partitions.every((p) => !p.rebuilt)).toBe(true);
+  expect(reuse).toMatchObject({ variants: 0 });
+  // The default report keeps its original shape: no strict-only fields.
+  expect(reuse).not.toHaveProperty("liveness");
+  expect(reuse.partitions.some((p) => "rebuilt" in p)).toBe(false);
 
   const epoch = db.query("SELECT epoch FROM vector_variant_epoch").get();
   const partitions = partitionRows(db);

@@ -452,7 +452,7 @@ export type VecGcResult =
 export async function vecGc(
   options: VecOptions & { dryRun?: boolean; strict?: boolean } = {}
 ): Promise<VecGcResult> {
-  const liveness = options.strict ? "strict" : "reuse";
+  const strict = options.strict ? { liveness: "strict" as const } : {};
   if (!(await isInitialized(options.configPath)))
     return { success: false, error: "GNO not initialized. Run: gno init" };
   const configResult = await loadConfig(options.configPath);
@@ -468,7 +468,7 @@ export async function vecGc(
       return {
         success: true,
         dryRun: true,
-        liveness,
+        ...strict,
         partitions: [],
         variants: 0,
         bytes: 0,
@@ -491,7 +491,7 @@ export async function vecGc(
     const report = runVectorGc(db, {
       dryRun: Boolean(options.dryRun),
       vecLoaded: await loadSqliteVec(db),
-      liveness,
+      liveness: options.strict ? "strict" : "reuse",
     });
     return { success: true, ...report };
   } catch (cause) {

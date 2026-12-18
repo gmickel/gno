@@ -7,7 +7,6 @@
   "additionalProperties": false,
   "required": [
     "dryRun",
-    "liveness",
     "partitions",
     "variants",
     "bytes",
@@ -18,8 +17,8 @@
   "properties": {
     "dryRun": { "type": "boolean" },
     "liveness": {
-      "enum": ["reuse", "strict"],
-      "description": "`reuse` (default) keeps a vector while any active document with the same content produces it; `strict` (`--strict`) keeps only vectors with a valid owner."
+      "const": "strict",
+      "description": "Present only on `--strict` runs, which keep only vectors with a valid owner. Absent on default runs, which keep a vector while any active document with the same content produces it."
     },
     "partitions": {
       "type": "array",
@@ -35,8 +34,7 @@
           "legacy",
           "examined",
           "variants",
-          "bytes",
-          "rebuilt"
+          "bytes"
         ],
         "properties": {
           "id": { "type": "string", "minLength": 1 },
@@ -64,7 +62,7 @@
           },
           "rebuilt": {
             "type": "boolean",
-            "description": "Strict runs only: the partition's vec0 tables were (dry run: would be) rebuilt from the kept vectors instead of losing rows one by one."
+            "description": "Present only on `--strict` runs: the partition's vec0 tables were (dry run: would be) rebuilt from the kept vectors instead of losing rows one by one."
           },
           "skipped": {
             "type": "string",

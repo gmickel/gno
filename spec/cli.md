@@ -3294,11 +3294,14 @@ re-validated batches. When a partition has vec0 tables and the run removes at
 least one variant for every 4 it keeps, or a cut strict run left those tables
 stale, the batches leave vec0 alone and the run then rebuilds both the
 float32 and the bit coarse vec0 tables from the kept variants (as
-`gno vec rebuild` does, for any partition), so the time spent on vec0 is
-proportional to what stays and the tables end up compact; `rebuilt` reports
-this per partition. Otherwise vec0 rows are deleted one by one, as without
+`gno vec rebuild` does, for any partition, including its coarse-search
+recall check), so the time spent on vec0 is proportional to what stays and
+the tables end up compact; search afterwards is routed as after
+`gno vec rebuild`. Otherwise vec0 rows are deleted one by one, as without
 `--strict`. A strict run leaves no queued candidate for the partitions it
-processed. The default (without `--strict`) is unchanged.
+processed. The default (without `--strict`) is unchanged, and so is its JSON:
+only a strict run's report carries `"liveness": "strict"` and a `rebuilt`
+flag per partition.
 
 A run cut at any point (signal, timeout, crash) leaves a consistent index.
 Reading the partition writes nothing; each removal batch and the rebuild
@@ -3329,7 +3332,6 @@ JSON output conforms to
 ```json
 {
   "dryRun": false,
-  "liveness": "reuse",
   "partitions": [
     {
       "id": "9a8b7c6d5e4f…",
@@ -3339,8 +3341,7 @@ JSON output conforms to
       "legacy": false,
       "examined": 12000,
       "variants": 8000,
-      "bytes": 12288000,
-      "rebuilt": false
+      "bytes": 12288000
     }
   ],
   "variants": 8000,
