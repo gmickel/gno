@@ -3294,10 +3294,12 @@ re-validated batches. When a partition has vec0 tables and the run removes at
 least one variant for every 4 it keeps, or a cut strict run left those tables
 stale, the batches leave vec0 alone and the run then rebuilds both the
 float32 and the bit coarse vec0 tables from the kept variants (as
-`gno vec rebuild` does, for any partition, including its coarse-search
-recall check), so the time spent on vec0 is proportional to what stays and
-the tables end up compact; search afterwards is routed as after
-`gno vec rebuild`. Otherwise vec0 rows are deleted one by one, as without
+`gno vec rebuild` does, for any partition), so the time spent on vec0 is
+proportional to what stays and the tables end up compact. Like the default
+rule's removals, the rebuild keeps the coarse mirror's stored recall check,
+pass or fail, so a partition is searched the same way before and after;
+only a mirror a cut run already left stale gets the fresh check that
+`gno vec rebuild` or the next `gno embed` would give it. Otherwise vec0 rows are deleted one by one, as without
 `--strict`. A strict run leaves no queued candidate for the partitions it
 processed. The default (without `--strict`) is unchanged, and so is its JSON:
 only a strict run's report carries `"liveness": "strict"` and a `rebuilt`

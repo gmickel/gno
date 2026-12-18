@@ -965,6 +965,10 @@ test("a strict run that removes most of a partition rebuilds both vec0 tables co
   const v2Rows = (): number =>
     count(db, `SELECT count(*) AS n FROM "${v2TableName(store.partitionId)}"`);
   expect([vec0Chunks(db, store), v2Rows()]).toEqual([3, 2100]);
+  // A stored coarse recall check below the floor keeps searches exact; the
+  // rebuild keeps it, as the default rule's removals do.
+  const failedCheck = { recall: 0.5, queries: 16, coarseK: 200 };
+  markV2MirrorClean(db, store.partitionId, failedCheck);
 
   // Keep 1 document in 300: 7 owned vectors out of 2,100.
   db.run("UPDATE documents SET active = 0 WHERE id % 300 != 0");
@@ -981,12 +985,19 @@ test("a strict run that removes most of a partition rebuilds both vec0 tables co
   expect(vec0Chunks(db, store)).toBe(1);
   expect(store.mirrorState()).toBe("clean");
   expect(v2MirrorFreshnessState(db, store.partitionId, 8, true)).toBe("clean");
+  expect(readV2MirrorState(db, store.partitionId)).toEqual({
+    dirty: 0,
+    checkRecall: 0.5,
+    checkQueries: 16,
+    checkCoarseK: 200,
+  });
   expect(
     syncPartitionIndexWithDetails(db, {
       partitionId: store.partitionId,
       dimensions: 8,
     })
   ).toMatchObject({ added: 0, removed: 0, v2Added: 0, v2Removed: 0 });
+  expect(readV2MirrorState(db, store.partitionId)?.checkRecall).toBe(0.5);
 });
 
 test("a partition left with no owned vector keeps its state, has empty vec0 tables and embeds again", async () => {

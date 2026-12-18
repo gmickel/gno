@@ -361,6 +361,26 @@ function dequeue(
  * invalidation stands; GC never certifies a dirty or never-recorded mirror
  * clean. No full count is needed.
  */
+/**
+ * The coarse mirror's stored recall check, when it is complete. Removing
+ * vectors keeps it, pass or fail, so collection never changes how a partition
+ * is searched.
+ */
+function storedCheck(
+  state: ReturnType<typeof readV2MirrorState>
+): { recall: number; queries: number; coarseK: number } | null {
+  return state !== null &&
+    state.checkRecall !== null &&
+    state.checkQueries !== null &&
+    state.checkCoarseK !== null
+    ? {
+        recall: state.checkRecall,
+        queries: state.checkQueries,
+        coarseK: state.checkCoarseK,
+      }
+    : null;
+}
+
 function removeKeepingMirror(
   db: Database,
   partitionId: string,
@@ -425,17 +445,7 @@ function removeKeepingMirror(
   }
   if (v2Tracked) {
     if (v2MarkedClean && v2Balanced) {
-      const preservedCheck =
-        v2Before.checkRecall !== null &&
-        v2Before.checkQueries !== null &&
-        v2Before.checkCoarseK !== null
-          ? {
-              recall: v2Before.checkRecall,
-              queries: v2Before.checkQueries,
-              coarseK: v2Before.checkCoarseK,
-            }
-          : null;
-      markV2MirrorClean(db, partitionId, preservedCheck);
+      markV2MirrorClean(db, partitionId, storedCheck(v2Before));
     } else {
       db.run("DELETE FROM vector_mirror_v2_state WHERE partition_id = ?", [
         partitionId,
@@ -622,6 +632,12 @@ function collectPartitionStrict(
     return;
   }
 
+  // A clean coarse mirror's recall check outlives the rebuild, as it outlives
+  // the default rule's removals: collection does not change the search route.
+  // A mirror already stale (a cut run) gets the fresh check any repair gives.
+  const v2Before = readV2MirrorState(db, row.partition_id);
+  const keptCheck =
+    result.rebuilt && v2Before?.dirty === 0 ? storedCheck(v2Before) : null;
   for (let start = 0; start < garbage.length; start += options.batchSize) {
     const ids = garbage.slice(start, start + options.batchSize);
     db.transaction(() => {
@@ -644,10 +660,13 @@ function collectPartitionStrict(
     }).immediate();
   }
   if (result.rebuilt)
-    rebuildPartitionIndexWithDetails(db, {
-      partitionId: row.partition_id,
-      dimensions: row.dimensions,
-    });
+    db.transaction(() => {
+      rebuildPartitionIndexWithDetails(db, {
+        partitionId: row.partition_id,
+        dimensions: row.dimensions,
+      });
+      if (keptCheck) markV2MirrorClean(db, row.partition_id, keptCheck);
+    }).immediate();
   // Every variant left has a valid owner: nothing queued here is collectible.
   if (hasQueue(db))
     db.transaction(() => {
