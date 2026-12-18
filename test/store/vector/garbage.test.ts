@@ -28,6 +28,7 @@ import { v2TableName } from "../../../src/store/vector/coarse-router";
 import {
   collectQueuedGarbage,
   hasQueuedGarbage,
+  lowerRecallCheck,
   mirrorAccess,
   runVectorGc,
 } from "../../../src/store/vector/garbage";
@@ -998,6 +999,19 @@ test("a strict run that removes most of a partition rebuilds both vec0 tables co
     })
   ).toMatchObject({ added: 0, removed: 0, v2Added: 0, v2Removed: 0 });
   expect(readV2MirrorState(db, store.partitionId)?.checkRecall).toBe(0.5);
+});
+
+test("a strict rebuild keeps the lower of the stored and the fresh recall check", () => {
+  const failed = { recall: 0.5, queries: 16, coarseK: 200 };
+  const passed = { recall: 0.99, queries: 16, coarseK: 200 };
+  // A stored failure keeps the partition exact even if the rebuild passes.
+  expect(lowerRecallCheck(failed, passed)).toBe(failed);
+  // A fresh failure is never hidden by an older pass.
+  expect(lowerRecallCheck(passed, failed)).toBe(failed);
+  // Under the exact-cost budget the rebuild runs no check: the stored stays.
+  expect(lowerRecallCheck(failed, null)).toBe(failed);
+  expect(lowerRecallCheck(null, passed)).toBe(passed);
+  expect(lowerRecallCheck(null, null)).toBeNull();
 });
 
 test("a partition left with no owned vector keeps its state, has empty vec0 tables and embeds again", async () => {

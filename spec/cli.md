@@ -3297,10 +3297,11 @@ float32 and the bit coarse vec0 tables from the kept variants (as
 `gno vec rebuild` does, for any partition), so the time spent on vec0 is
 proportional to what stays and the tables end up compact. Like the default
 rule's removals, the rebuild keeps the coarse mirror's stored recall check,
-pass or fail, so a partition is searched the same way before and after;
-only a mirror a cut run already left stale gets the fresh check that
-`gno vec rebuild` or the next `gno embed` would give it. Otherwise vec0 rows are deleted one by one, as without
-`--strict`. A strict run leaves no queued candidate for the partitions it
+pass or fail, unless its own fresh check scores lower, so collection never
+makes the approximate coarse route more permissive; only a mirror a cut run
+already left stale gets the fresh check that `gno vec rebuild` or the next
+`gno embed` would give it. Otherwise vec0 rows are deleted one by one, as
+without `--strict`. A strict run leaves no queued candidate for the partitions it
 processed. The default (without `--strict`) is unchanged, and so is its JSON:
 only a strict run's report carries `"liveness": "strict"` and a `rebuilt`
 flag per partition.

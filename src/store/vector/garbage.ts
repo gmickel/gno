@@ -368,7 +368,7 @@ function dequeue(
  */
 function storedCheck(
   state: ReturnType<typeof readV2MirrorState>
-): { recall: number; queries: number; coarseK: number } | null {
+): RecallCheck | null {
   return state !== null &&
     state.checkRecall !== null &&
     state.checkQueries !== null &&
@@ -379,6 +379,21 @@ function storedCheck(
         coarseK: state.checkCoarseK,
       }
     : null;
+}
+
+type RecallCheck = { recall: number; queries: number; coarseK: number };
+
+/**
+ * The stricter of two recall checks: the lower recall, or whichever exists.
+ * A strict rebuild keeps this one, so collecting never turns on the coarse
+ * route that a stored check had kept off, and never hides a fresh failure.
+ */
+export function lowerRecallCheck(
+  stored: RecallCheck | null,
+  fresh: RecallCheck | null
+): RecallCheck | null {
+  if (!stored || !fresh) return stored ?? fresh;
+  return fresh.recall <= stored.recall ? fresh : stored;
 }
 
 function removeKeepingMirror(
@@ -633,8 +648,9 @@ function collectPartitionStrict(
   }
 
   // A clean coarse mirror's recall check outlives the rebuild, as it outlives
-  // the default rule's removals: collection does not change the search route.
-  // A mirror already stale (a cut run) gets the fresh check any repair gives.
+  // the default rule's removals, unless the rebuild's fresh check is lower:
+  // collection never makes the coarse route more permissive. A mirror already
+  // stale (a cut run) gets the fresh check any repair gives.
   const v2Before = readV2MirrorState(db, row.partition_id);
   const keptCheck =
     result.rebuilt && v2Before?.dirty === 0 ? storedCheck(v2Before) : null;
@@ -665,7 +681,15 @@ function collectPartitionStrict(
         partitionId: row.partition_id,
         dimensions: row.dimensions,
       });
-      if (keptCheck) markV2MirrorClean(db, row.partition_id, keptCheck);
+      if (keptCheck)
+        markV2MirrorClean(
+          db,
+          row.partition_id,
+          lowerRecallCheck(
+            keptCheck,
+            storedCheck(readV2MirrorState(db, row.partition_id))
+          )
+        );
     }).immediate();
   // Every variant left has a valid owner: nothing queued here is collectible.
   if (hasQueue(db))
