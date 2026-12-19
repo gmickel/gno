@@ -920,7 +920,7 @@ test("a small strict removal deletes its vec0 rows in place and keeps the clean 
   ]);
 });
 
-test("a strict run that removes most of a partition rebuilds both vec0 tables compact", async () => {
+async function strictMirrorFixture(size: number) {
   const db = new Database(":memory:");
   databases.push(db);
   db.exec(`PRAGMA foreign_keys = ON;
@@ -936,7 +936,7 @@ test("a strict run that removes most of a partition rebuilds both vec0 tables co
     gcMigration,
   ])
     m.up(db, "unicode61");
-  addDocuments(db, 1, 2100);
+  addDocuments(db, 1, size);
   db.run("UPDATE documents SET collection = 'notes'");
   const store = await createVectorVariantStore(db, { ...A, dimensions: 8 });
   for (;;) {
@@ -963,6 +963,43 @@ test("a strict run that removes most of a partition rebuilds both vec0 tables co
     partitionId: store.partitionId,
     dimensions: 8,
   });
+  return { db, store };
+}
+
+test.each(["batch", "rebuild"])(
+  "strict GC preserves the failed recall check after a cut during a %s",
+  async (stage) => {
+    const { db, store } = await strictMirrorFixture(12);
+    const id = store.partitionId;
+    markV2MirrorClean(db, id, { recall: 0.5, queries: 16, coarseK: 200 });
+    db.run("UPDATE documents SET active = 0 WHERE id <= 8");
+    db.exec(
+      stage === "batch"
+        ? `CREATE TEMP TRIGGER cut BEFORE DELETE ON vector_variants
+           WHEN (SELECT count(*) FROM vector_variants) = 8
+           BEGIN SELECT RAISE(ABORT, 'cut'); END`
+        : `CREATE TEMP TRIGGER cut BEFORE INSERT ON vector_mirror_state
+           BEGIN SELECT RAISE(ABORT, 'cut'); END`
+    );
+    expect(() => strict(db, { batchSize: 2 })).toThrow("cut");
+    expect(v2MirrorFreshnessState(db, id, 8, true)).toBe("dirty");
+    db.exec("DROP TRIGGER cut");
+    const resumed = strict(db, { batchSize: 2 });
+    expect(partitionResult(resumed, store)).toMatchObject({
+      variants: stage === "batch" ? 4 : 0,
+      rebuilt: true,
+    });
+    expect(readV2MirrorState(db, id)).toEqual({
+      dirty: 0,
+      checkRecall: 0.5,
+      checkQueries: 16,
+      checkCoarseK: 200,
+    });
+  }
+);
+
+test("a strict run that removes most of a partition rebuilds both vec0 tables compact", async () => {
+  const { db, store } = await strictMirrorFixture(2100);
   const v2Rows = (): number =>
     count(db, `SELECT count(*) AS n FROM "${v2TableName(store.partitionId)}"`);
   expect([vec0Chunks(db, store), v2Rows()]).toEqual([3, 2100]);
