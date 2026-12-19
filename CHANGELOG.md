@@ -7,11 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.22.0] - 2026-12-19
+
 Thanks to @DanielKillenberger for strict vector cleanup and the benchmarks in #384.
 
 ### Added
 
-- `gno vec gc --strict` removes every stored vector whose own document is gone or changed, even when another active document with the same content would keep it under the default rule. In an index whose collections are partly keyword-only (indexed, never embedded), those collections' copies of deleted notes kept the notes' vectors indefinitely, and no command could remove them. A document that would have reused such a vector is embedded again by its next `gno embed`. The default `gno vec gc` is unchanged. When a strict run removes at least one vector for every 4 it keeps in a partition, it leaves the vector indexes alone while removing, then rebuilds both the float32 and the bit coarse vec0 tables from the vectors that stay, as `gno vec rebuild` does. Deleting vec0 rows one by one frees no space until a whole 1,024-row chunk is empty. On a synthetic index of 200,000 vectors of 1,024 dimensions, 1,000 of them owned, the strict run took 24 s and left 1 of 196 vec0 chunks; deleting rows one by one took 44 s and left 195. Stopping a strict run at any point is safe: searches read the stored vectors directly until the rebuild commits, and running the command again finishes the job. `--dry-run --strict` reports what a strict run would remove and rebuild; a strict run's `--json` report adds `"liveness": "strict"` and a per-partition `rebuilt`; the default report is unchanged. Removal frees pages inside the database file but does not shrink it; compaction stays a separate step.
+- `gno vec gc --strict` removes stored vectors that no active document still uses. For example, a copy of a deleted note in a keyword-only collection can keep its embedding around indefinitely. Strict cleanup frees that space for reuse inside the database. To shrink the file on disk, run `gno vec prune --vacuum` separately.
+- Preview removals with `gno vec gc --strict --dry-run`. Strict JSON reports include `"liveness": "strict"` and a `rebuilt` flag for each partition. The default cleanup and its output stay unchanged. A moved or restored file that loses a reusable vector will need embedding again.
+- When cleanup removes at least a fifth of a partition, GNO rebuilds both vector indexes from the remaining vectors. In Dani's benchmark with 200,000 vectors and 1,000 still in use, rebuilding took 24 seconds and left one of 196 chunks. Deleting individual rows took 44 seconds and left 195 chunks.
+- If cleanup stops, run the same command again. Searches use the stored vectors directly while the indexes are stale. Restarting preserves the previous recall check, so a failed check still keeps search exact.
 
 ## [2.21.1] - 2026-12-17
 
@@ -3194,7 +3199,8 @@ Re-release of 1.0.2 with a CHANGELOG formatting fix so the Publish workflow's
 | 0.4.0   | 2026-01-01 | Web UI and REST API                        |
 | 0.1.0   | 2025-12-30 | Initial release with full search pipeline  |
 
-[Unreleased]: https://github.com/gmickel/gno/compare/v2.21.1...HEAD
+[Unreleased]: https://github.com/gmickel/gno/compare/v2.22.0...HEAD
+[2.22.0]: https://github.com/gmickel/gno/compare/v2.21.1...v2.22.0
 [2.21.1]: https://github.com/gmickel/gno/compare/v2.21.0...v2.21.1
 [2.21.0]: https://github.com/gmickel/gno/compare/v2.20.0...v2.21.0
 [2.20.0]: https://github.com/gmickel/gno/compare/v2.19.0...v2.20.0
