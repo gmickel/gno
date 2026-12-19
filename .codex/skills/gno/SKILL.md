@@ -795,7 +795,10 @@ self-check (>= 95%); filtered searches and small scopes stay exact.
 - **Collect unowned vector variants**: run `gno vec gc --dry-run` (read-only,
   no write lease) to preview, then `gno vec gc` to remove stored vectors no
   active document can use across all partitions (active, shadow, and legacy)
-  while keeping v1 and v2 coarse mirrors clean. Every `gno embed` pass also
+  while keeping v1 and v2 coarse mirrors clean. Add `--strict` to also remove
+  vectors kept only by identical content in another document, such as copies
+  in a keyword-only collection; it rebuilds the vector indexes when it removes
+  most of a partition and is safe to stop and rerun. Every `gno embed` pass also
   runs bounded automatic vector GC (5,000 candidates / 250 ms per pass) after a
   7-day grace period so recently deleted/restored files reuse their vectors;
   set `GNO_NO_AUTO_VECTOR_GC=1` to disable automatic GC. `gno vec gc` never

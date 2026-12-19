@@ -3955,6 +3955,10 @@ function wireVecCommands(program: Command): void {
         "--dry-run",
         "report what would be removed; read-only, no write lease"
       )
+      .option(
+        "--strict",
+        "remove every vector without a valid owner, even when another active document has the same content"
+      )
       .option("--json", "JSON output")
   ).action(async (cmdOpts: Record<string, unknown>) => {
     const format = getFormat(cmdOpts);
@@ -3965,6 +3969,7 @@ function wireVecCommands(program: Command): void {
       configPath: globals.config,
       indexName: globals.index,
       dryRun: Boolean(cmdOpts.dryRun),
+      strict: Boolean(cmdOpts.strict),
     };
     let result: Awaited<ReturnType<typeof vecGc>>;
     if (options.dryRun) {

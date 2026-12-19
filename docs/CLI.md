@@ -2476,6 +2476,7 @@ gno vec rebuild   # Full rebuild of the vec0 index
 gno vec drop 9a8b7c6d5e4f   # Drop an abandoned shadow partition
 gno vec gc --dry-run        # Report stored vectors no active document can use
 gno vec gc                  # Remove them
+gno vec gc --strict         # Remove every vector without its own active document
 gno vec prune     # Remove superseded legacy vec_<hash> tables and content_vectors rows
 gno vec prune --vacuum      # Prune and run in-place SQLite VACUUM to shrink the DB file
 ```
@@ -2497,6 +2498,23 @@ gno vec prune --vacuum      # Prune and run in-place SQLite VACUUM to shrink the
   vectors and how many bytes of embeddings would go. Legacy `content_vectors`
   are left to `gno cleanup` (orphaned rows) and `prune` (superseded rows). `gc`
   removes at once: a deleted file brought back afterwards is embedded again.
+- `gc --strict` - Keep a vector only while its own document is active and
+  unchanged. Identical content elsewhere no longer keeps it: use this when a
+  collection you only search by keyword (indexed, never embedded) holds copies
+  of deleted notes, which keep their vectors under the default rule. A
+  document whose vector goes this way is embedded again by its next
+  `gno embed`. When a run removes a fifth of a partition or more (at least
+  one vector for every 4 it keeps), it rebuilds the partition's vector
+  indexes from the vectors that stay instead of deleting their rows one by
+  one, and they end up compact (`rebuilt` in a strict `--json` report). Removing 199,000 of
+  200,000 vectors of 1,024 dimensions took 24 s this way, against 44 s
+  deleting rows, which freed 0.8 GB less inside the file. Stopping a strict run
+  at any point (Ctrl-C, a timeout, a crash) is safe: search keeps working,
+  reading the stored vectors directly until the indexes are rebuilt, and
+  running the command again finishes the job. A restart preserves the same
+  recall check as an uninterrupted run, so a failed check still keeps search
+  exact. `--dry-run --strict` reports
+  what a strict run would remove and rebuild.
 - `prune` - Remove superseded legacy `vec_<hash>` tables and `content_vectors`
   rows for models that already have an activated v1 vector partition, plus
   orphaned `vec_v1_*` and `vec_v2_*` tables and mapping/state rows absent from
@@ -2524,8 +2542,9 @@ after upgrading to also collect vectors orphaned before this release, and for
 other models' partitions.
 
 **Reclaiming disk space.** Removing vectors makes their space reusable inside
-the database; the file does not shrink (`gno vec gc` reports the file size and
-its free space). To shrink it, compact the database as a separate step, either
+the database, including the vector index space a `gc --strict` rebuild frees;
+the file does not shrink (`gno vec gc` reports the file size and its free
+space). To shrink it, compact the database as a separate step, either
 with `gno vec prune --vacuum` (under the write lease; it also removes superseded
 legacy vector tables and rows first, see `prune` above) or by hand:
 

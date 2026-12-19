@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "gno://schemas/vec-gc@1.0",
   "title": "GNO Vector GC Report",
-  "description": "Report emitted by `gno vec gc --json`. With `dryRun: true`, `variants` and `bytes` are what a real run would remove and nothing was written. Logical embedding bytes are reported separately from the database file size: deleting rows makes space reusable without shrinking the file.",
+  "description": "Report emitted by `gno vec gc --json`. With `dryRun: true`, `variants`, `bytes` and `rebuilt` are what a real run would do and nothing was written. Logical embedding bytes are reported separately from the database file size: deleting rows makes space reusable without shrinking the file.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -16,6 +16,10 @@
   ],
   "properties": {
     "dryRun": { "type": "boolean" },
+    "liveness": {
+      "const": "strict",
+      "description": "Present only on `--strict` runs, which keep only vectors with a valid owner. Absent on default runs, which keep a vector while any active document with the same content produces it."
+    },
     "partitions": {
       "type": "array",
       "description": "Every stored vector partition (active, shadow and legacy-keyed).",
@@ -55,6 +59,10 @@
             "type": "integer",
             "minimum": 0,
             "description": "Stored embedding bytes of those variants."
+          },
+          "rebuilt": {
+            "type": "boolean",
+            "description": "Present only on `--strict` runs: the partition's vec0 tables were (dry run: would be) rebuilt from the kept vectors instead of losing rows one by one."
           },
           "skipped": {
             "type": "string",

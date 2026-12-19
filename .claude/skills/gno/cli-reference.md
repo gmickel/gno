@@ -955,6 +955,7 @@ gno vec sync               # Incremental sync of float32 (v1) and bit coarse (v2
 gno vec rebuild            # Full rebuild of v1 and v2 mirrors from stored vectors (no re-embedding)
 gno vec drop <partition>   # Drop an abandoned shadow partition (id prefix from gno status)
 gno vec gc [--dry-run]     # Remove stored vectors no active document can use (all partitions)
+gno vec gc --strict        # Also remove vectors only identical unembedded content keeps (keyword-only collections)
 gno vec prune              # Drop superseded legacy vec_<hash> tables, content_vectors rows, and orphan mirrors
 gno vec prune --vacuum     # Prune and run in-place SQLite VACUUM to shrink the DB file
 ```
@@ -963,11 +964,12 @@ gno vec prune --vacuum     # Prune and run in-place SQLite VACUUM to shrink the 
 `GNO_NO_AUTO_VECTOR_GC=1` turns it off). `vec gc` never shrinks the file; see
 docs/CLI.md for compaction.
 
-| Option      | Description                                               |
-| ----------- | --------------------------------------------------------- |
-| `--dry-run` | (`gc` only) Report without writing (read-only, no lease)  |
-| `--vacuum`  | (`prune` only) Run SQLite `VACUUM` in-place after pruning |
-| `--json`    | JSON output                                               |
+| Option      | Description                                                |
+| ----------- | ---------------------------------------------------------- |
+| `--dry-run` | (`gc` only) Report without writing (read-only, no lease)   |
+| `--strict`  | (`gc` only) Keep only vectors whose own document is active |
+| `--vacuum`  | (`prune` only) Run SQLite `VACUUM` in-place after pruning  |
+| `--json`    | JSON output                                                |
 
 ## MCP Server
 

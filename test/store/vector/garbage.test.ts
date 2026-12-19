@@ -28,6 +28,7 @@ import { v2TableName } from "../../../src/store/vector/coarse-router";
 import {
   collectQueuedGarbage,
   hasQueuedGarbage,
+  lowerRecallCheck,
   mirrorAccess,
   runVectorGc,
 } from "../../../src/store/vector/garbage";
@@ -801,4 +802,353 @@ test("unbalanced vec_v2 removal does not re-certify a drifted v2 mirror clean", 
   expect(runVectorGc(db, { dryRun: false, vecLoaded: true }).variants).toBe(1);
   expect(readV2MirrorState(db, store.partitionId)).toBeNull();
   expect(v2MirrorFreshnessState(db, store.partitionId, 8, true)).toBe("dirty");
+});
+
+// ── Strict liveness (`gno vec gc --strict`) ─────────────────────────────────
+
+/** Add `n` active one-chunk documents with their own content, ids from `from`. */
+function addDocuments(db: Database, from: number, n: number): void {
+  const chunk = db.query("INSERT INTO content_chunks VALUES (?, 0, ?)");
+  const doc = db.query(
+    "INSERT INTO documents(id, mirror_hash, title, active) VALUES (?, ?, 'T', 1)"
+  );
+  db.transaction(() => {
+    for (let id = from; id < from + n; id++) {
+      chunk.run(`m${id}`, `text ${id}`);
+      doc.run(id, `m${id}`);
+    }
+  })();
+}
+
+/** Document 4 is deleted; document 5 has its content and title but no vector. */
+function unboundCopy(db: Database): void {
+  db.run("UPDATE documents SET active = 0 WHERE id = 4");
+  db.run(
+    "INSERT INTO documents(id, mirror_hash, title, active) VALUES (5, 'other', 'Delta', 1)"
+  );
+}
+
+const strict = (
+  db: Database,
+  options: { dryRun?: boolean; vecLoaded?: boolean; batchSize?: number } = {}
+) =>
+  runVectorGc(db, {
+    dryRun: options.dryRun ?? false,
+    vecLoaded: options.vecLoaded ?? true,
+    batchSize: options.batchSize,
+    liveness: "strict",
+  });
+
+const partitionRows = (db: Database) =>
+  db.query("SELECT * FROM vector_partitions ORDER BY partition_id").all();
+
+/** Rows in the vec0 table's chunk table: one per 1,024-row chunk it holds. */
+const vec0Chunks = (db: Database, store: VectorVariantStore): number =>
+  count(db, `SELECT count(*) AS n FROM ${store.tableName}_chunks`);
+
+test("strict liveness removes a vector only unbound identical content keeps, in every partition", async () => {
+  const db = fixture();
+  const a = await embedAll(db, A);
+  const b = await embedAll(db, B);
+  unboundCopy(db);
+
+  const reuse = runVectorGc(db, { dryRun: true, vecLoaded: true });
+  expect(reuse).toMatchObject({ variants: 0 });
+  // The default report keeps its original shape: no strict-only fields.
+  expect(reuse).not.toHaveProperty("liveness");
+  expect(reuse.partitions.some((p) => "rebuilt" in p)).toBe(false);
+
+  const epoch = db.query("SELECT epoch FROM vector_variant_epoch").get();
+  const partitions = partitionRows(db);
+  const dry = strict(db, { dryRun: true });
+  expect(dry).toMatchObject({ dryRun: true, liveness: "strict", variants: 2 });
+  expect(
+    dry.partitions.map((p) => [p.examined, p.variants, p.rebuilt])
+  ).toEqual([
+    [3, 1, true],
+    [3, 1, true],
+  ]);
+  // The dry run wrote nothing.
+  expect(db.query("SELECT epoch FROM vector_variant_epoch").get()).toEqual(
+    epoch
+  );
+  expect([variants(db, a), mirrored(db, a), a.mirrorState()]).toEqual([
+    3,
+    3,
+    "clean",
+  ]);
+
+  const real = strict(db);
+  expect(real.partitions.map((p) => [p.variants, p.bytes, p.rebuilt])).toEqual(
+    dry.partitions.map((p) => [p.variants, p.bytes, p.rebuilt])
+  );
+  for (const store of [a, b]) {
+    expect([variants(db, store), mirrored(db, store)]).toEqual([2, 2]);
+    expect(store.mirrorState()).toBe("clean");
+    // Valid owners keep their vectors: Alpha (1 and 3 share it) and Beta.
+    expect(store.reusable(store.current(1, 0)!)).not.toBeNull();
+    expect(store.reusable(store.current(2, 0)!)).not.toBeNull();
+    // The unbound copy is embedded again by the next pass.
+    expect(store.reusable(store.current(5, 0)!)).toBeNull();
+  }
+  // Partition state and activation are untouched; the queue is empty.
+  expect(partitionRows(db)).toEqual(partitions);
+  expect(count(db, "SELECT count(*) AS n FROM vector_gc_candidates")).toBe(0);
+  // Nothing left: a second run removes and rebuilds nothing.
+  expect(strict(db).partitions.map((p) => [p.variants, p.rebuilt])).toEqual([
+    [0, false],
+    [0, false],
+  ]);
+});
+
+test("a small strict removal deletes its vec0 rows in place and keeps the clean marks", async () => {
+  const db = fixture();
+  addDocuments(db, 10, 20);
+  const a = await embedAll(db, A);
+  unboundCopy(db);
+  // 1 removed against 22 kept is under STRICT_REBUILD_RATIO (1 in 4).
+  const report = strict(db);
+  expect(partitionResult(report, a)).toMatchObject({
+    examined: 23,
+    variants: 1,
+    rebuilt: false,
+  });
+  expect([variants(db, a), mirrored(db, a), a.mirrorState()]).toEqual([
+    22,
+    22,
+    "clean",
+  ]);
+});
+
+async function strictMirrorFixture(size: number) {
+  const db = new Database(":memory:");
+  databases.push(db);
+  db.exec(`PRAGMA foreign_keys = ON;
+    CREATE TABLE documents(id INTEGER PRIMARY KEY, collection TEXT, mirror_hash TEXT, title TEXT, active INTEGER, updated_at TEXT);
+    CREATE INDEX idx_documents_mirror_hash ON documents(mirror_hash);
+    CREATE TABLE content_chunks(mirror_hash TEXT, seq INTEGER, text TEXT, PRIMARY KEY(mirror_hash, seq));`);
+  for (const m of [
+    variantsMigration,
+    runtimeMigration,
+    mirrorMigration,
+    nullCosineMigration,
+    v2MirrorMigration,
+    gcMigration,
+  ])
+    m.up(db, "unicode61");
+  addDocuments(db, 1, size);
+  db.run("UPDATE documents SET collection = 'notes'");
+  const store = await createVectorVariantStore(db, { ...A, dimensions: 8 });
+  for (;;) {
+    const pending = store.pending({ limit: 1000 });
+    if (pending.length === 0) break;
+    store.write(
+      pending.map((owner) => ({
+        owner,
+        embedding: new Float32Array([
+          owner.documentId,
+          1,
+          -1,
+          0.5,
+          -0.5,
+          1,
+          2,
+          3,
+        ]),
+      }))
+    );
+  }
+  store.activate(store.epoch());
+  syncPartitionIndexWithDetails(db, {
+    partitionId: store.partitionId,
+    dimensions: 8,
+  });
+  return { db, store };
+}
+
+test.each(["batch", "rebuild"])(
+  "strict GC preserves the failed recall check after a cut during a %s",
+  async (stage) => {
+    const { db, store } = await strictMirrorFixture(12);
+    const id = store.partitionId;
+    markV2MirrorClean(db, id, { recall: 0.5, queries: 16, coarseK: 200 });
+    db.run("UPDATE documents SET active = 0 WHERE id <= 8");
+    db.exec(
+      stage === "batch"
+        ? `CREATE TEMP TRIGGER cut BEFORE DELETE ON vector_variants
+           WHEN (SELECT count(*) FROM vector_variants) = 8
+           BEGIN SELECT RAISE(ABORT, 'cut'); END`
+        : `CREATE TEMP TRIGGER cut BEFORE INSERT ON vector_mirror_state
+           BEGIN SELECT RAISE(ABORT, 'cut'); END`
+    );
+    expect(() => strict(db, { batchSize: 2 })).toThrow("cut");
+    expect(v2MirrorFreshnessState(db, id, 8, true)).toBe("dirty");
+    db.exec("DROP TRIGGER cut");
+    const resumed = strict(db, { batchSize: 2 });
+    expect(partitionResult(resumed, store)).toMatchObject({
+      variants: stage === "batch" ? 4 : 0,
+      rebuilt: true,
+    });
+    expect(readV2MirrorState(db, id)).toEqual({
+      dirty: 0,
+      checkRecall: 0.5,
+      checkQueries: 16,
+      checkCoarseK: 200,
+    });
+  }
+);
+
+test("a strict run that removes most of a partition rebuilds both vec0 tables compact", async () => {
+  const { db, store } = await strictMirrorFixture(2100);
+  const v2Rows = (): number =>
+    count(db, `SELECT count(*) AS n FROM "${v2TableName(store.partitionId)}"`);
+  expect([vec0Chunks(db, store), v2Rows()]).toEqual([3, 2100]);
+  // A stored coarse recall check below the floor keeps searches exact; the
+  // rebuild keeps it, as the default rule's removals do.
+  const failedCheck = { recall: 0.5, queries: 16, coarseK: 200 };
+  markV2MirrorClean(db, store.partitionId, failedCheck);
+
+  // Keep 1 document in 300: 7 owned vectors out of 2,100.
+  db.run("UPDATE documents SET active = 0 WHERE id % 300 != 0");
+  const report = strict(db);
+  expect(partitionResult(report, store)).toMatchObject({
+    examined: 2100,
+    variants: 2093,
+    rebuilt: true,
+  });
+  expect([variants(db, store), mirrored(db, store), v2Rows()]).toEqual([
+    7, 7, 7,
+  ]);
+  // Rows of whole chunks are gone, not just marked deleted.
+  expect(vec0Chunks(db, store)).toBe(1);
+  expect(store.mirrorState()).toBe("clean");
+  expect(v2MirrorFreshnessState(db, store.partitionId, 8, true)).toBe("clean");
+  expect(readV2MirrorState(db, store.partitionId)).toEqual({
+    dirty: 0,
+    checkRecall: 0.5,
+    checkQueries: 16,
+    checkCoarseK: 200,
+  });
+  expect(
+    syncPartitionIndexWithDetails(db, {
+      partitionId: store.partitionId,
+      dimensions: 8,
+    })
+  ).toMatchObject({ added: 0, removed: 0, v2Added: 0, v2Removed: 0 });
+  expect(readV2MirrorState(db, store.partitionId)?.checkRecall).toBe(0.5);
+});
+
+test("a strict rebuild keeps the lower of the stored and the fresh recall check", () => {
+  const failed = { recall: 0.5, queries: 16, coarseK: 200 };
+  const passed = { recall: 0.99, queries: 16, coarseK: 200 };
+  // A stored failure keeps the partition exact even if the rebuild passes.
+  expect(lowerRecallCheck(failed, passed)).toBe(failed);
+  // A fresh failure is never hidden by an older pass.
+  expect(lowerRecallCheck(passed, failed)).toBe(failed);
+  // Under the exact-cost budget the rebuild runs no check: the stored stays.
+  expect(lowerRecallCheck(failed, null)).toBe(failed);
+  expect(lowerRecallCheck(null, passed)).toBe(passed);
+  expect(lowerRecallCheck(null, null)).toBeNull();
+});
+
+test("a partition left with no owned vector keeps its state, has empty vec0 tables and embeds again", async () => {
+  const db = fixture();
+  const a = await embedAll(db, A);
+  a.activate(a.epoch());
+  const partitions = partitionRows(db);
+  db.run("UPDATE documents SET active = 0");
+  const report = strict(db);
+  expect(partitionResult(report, a)).toMatchObject({
+    variants: 3,
+    rebuilt: true,
+  });
+  expect([variants(db, a), mirrored(db, a), a.mirrorState()]).toEqual([
+    0,
+    0,
+    "clean",
+  ]);
+  expect(partitionRows(db)).toEqual(partitions);
+  expect(a.hasActivated()).toBe(true);
+
+  db.run("UPDATE documents SET active = 1 WHERE id = 4");
+  const again = await embedAll(db, A);
+  expect(again.partitionId).toBe(a.partitionId);
+  expect([variants(db, a), mirrored(db, a)]).toEqual([1, 1]);
+});
+
+test("a strict run cut between removal batches leaves stale marks; running it again finishes", async () => {
+  const db = fixture();
+  addDocuments(db, 10, 12);
+  const a = await embedAll(db, A);
+  db.run("UPDATE documents SET active = 0 WHERE id >= 10");
+  // The process dies during the third removal batch (2 variants each): its
+  // transaction rolls back, the first two batches stay committed.
+  db.exec(`CREATE TEMP TABLE deleted(n INTEGER);
+    INSERT INTO deleted VALUES (0);
+    CREATE TEMP TRIGGER cut AFTER DELETE ON vector_variants BEGIN
+      UPDATE deleted SET n = n + 1;
+      SELECT RAISE(ABORT, 'cut') WHERE (SELECT n FROM deleted) > 4;
+    END;`);
+  expect(() => strict(db, { batchSize: 2 })).toThrow("cut");
+  expect(variants(db, a)).toBe(15 - 4);
+  // vec0 still holds the removed variants' rows; the marks send searches to
+  // the stored variants instead.
+  expect(mirrored(db, a)).toBe(15);
+  expect(a.mirrorState()).toBe("dirty");
+
+  db.exec("DROP TRIGGER cut");
+  const report = strict(db, { batchSize: 2 });
+  expect(partitionResult(report, a)).toMatchObject({
+    variants: 8,
+    rebuilt: true,
+  });
+  expect([variants(db, a), mirrored(db, a), a.mirrorState()]).toEqual([
+    3,
+    3,
+    "clean",
+  ]);
+});
+
+test("a strict run cut inside the vec0 rebuild keeps the old tables; running it again rebuilds", async () => {
+  const db = fixture();
+  addDocuments(db, 10, 12);
+  const a = await embedAll(db, A);
+  db.run("UPDATE documents SET active = 0 WHERE id >= 10");
+  // Fails after the rebuild dropped and refilled the vec0 table, as it marks
+  // it clean: the whole rebuild transaction rolls back.
+  db.exec(`CREATE TEMP TRIGGER cut BEFORE INSERT ON vector_mirror_state BEGIN
+      SELECT RAISE(ABORT, 'cut');
+    END;`);
+  expect(() => strict(db)).toThrow("cut");
+  expect([variants(db, a), mirrored(db, a), a.mirrorState()]).toEqual([
+    3,
+    15,
+    "dirty",
+  ]);
+
+  db.exec("DROP TRIGGER cut");
+  // Nothing is left to remove, but the stale tables are rebuilt.
+  const report = strict(db);
+  expect(partitionResult(report, a)).toMatchObject({
+    variants: 0,
+    rebuilt: true,
+  });
+  expect([variants(db, a), mirrored(db, a), a.mirrorState()]).toEqual([
+    3,
+    3,
+    "clean",
+  ]);
+});
+
+test("strict collection skips a vec0 index it cannot write without sqlite-vec", async () => {
+  const db = fixture();
+  const a = await embedAll(db, A);
+  unboundCopy(db);
+  const report = strict(db, { vecLoaded: false });
+  expect(partitionResult(report, a)).toMatchObject({
+    variants: 0,
+    rebuilt: false,
+    skipped: expect.stringContaining("sqlite-vec"),
+  });
+  expect(variants(db, a)).toBe(3);
 });

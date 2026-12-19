@@ -445,12 +445,14 @@ export type VecGcResult =
 
 /**
  * Remove stored vector variants that no active document can use, in every
- * stored partition. `dryRun` opens the index read-only (no migrations, no
- * write lease needed) and reports what a real run would remove.
+ * stored partition; with `strict`, every variant without a valid owner.
+ * `dryRun` opens the index read-only (no migrations, no write lease needed)
+ * and reports what a real run would remove.
  */
 export async function vecGc(
-  options: VecOptions & { dryRun?: boolean } = {}
+  options: VecOptions & { dryRun?: boolean; strict?: boolean } = {}
 ): Promise<VecGcResult> {
+  const strict = options.strict ? { liveness: "strict" as const } : {};
   if (!(await isInitialized(options.configPath)))
     return { success: false, error: "GNO not initialized. Run: gno init" };
   const configResult = await loadConfig(options.configPath);
@@ -466,6 +468,7 @@ export async function vecGc(
       return {
         success: true,
         dryRun: true,
+        ...strict,
         partitions: [],
         variants: 0,
         bytes: 0,
@@ -488,6 +491,7 @@ export async function vecGc(
     const report = runVectorGc(db, {
       dryRun: Boolean(options.dryRun),
       vecLoaded: await loadSqliteVec(db),
+      liveness: options.strict ? "strict" : "reuse",
     });
     return { success: true, ...report };
   } catch (cause) {
@@ -607,16 +611,20 @@ export function formatVecGc(
   const { success: _success, ...report } = result;
   if (options.json) return JSON.stringify(report, null, 2);
   const verb = report.dryRun ? "collectible" : "removed";
+  const rebuilt = report.dryRun
+    ? "; vector index would be rebuilt"
+    : "; vector index rebuilt";
   const lines: string[] = [];
   for (const p of report.partitions) {
     const kind = `${p.state}${p.legacy ? ", legacy key" : ""}`;
     lines.push(
       p.skipped
         ? `  ${p.id.slice(0, 12)} ${p.model} (${kind}): skipped: ${p.skipped}`
-        : `  ${p.id.slice(0, 12)} ${p.model} (${kind}): ${p.variants.toLocaleString()} of ${p.examined.toLocaleString()} variants ${verb}, ${formatBytes(p.bytes)}`
+        : `  ${p.id.slice(0, 12)} ${p.model} (${kind}): ${p.variants.toLocaleString()} of ${p.examined.toLocaleString()} variants ${verb}, ${formatBytes(p.bytes)}${p.rebuilt ? rebuilt : ""}`
     );
   }
-  const count = `${report.variants.toLocaleString()} unused vector variant${report.variants === 1 ? "" : "s"}`;
+  const unused = report.liveness === "strict" ? "unowned" : "unused";
+  const count = `${report.variants.toLocaleString()} ${unused} vector variant${report.variants === 1 ? "" : "s"}`;
   const header = report.dryRun
     ? `Dry run: ${count} (${formatBytes(report.bytes)} of embeddings) would be removed.`
     : `Removed ${count} (${formatBytes(report.bytes)} of embeddings).`;

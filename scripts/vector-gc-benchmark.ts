@@ -10,10 +10,20 @@
  *     variants, and the passes needed to drain them,
  *   - an explicit `gno vec gc` traversal (dry run and real) of the index.
  *
+ * With `--strict`, it instead builds an index whose second collection is
+ * keyword-only (identical copies of every note, never embedded), deletes all
+ * but `--owned` of the notes, and times on copies of that index: the default
+ * `gno vec gc`, `gno vec gc --strict`, and a strict run killed (SIGKILL) at
+ * half its uncut wall time and then run again. It reports file figures and
+ * checks that a search returns the same results throughout.
+ *
  * Usage:
  *   bun run bench:vector-gc                                  # 20k chunks x 384d, collect 2k docs
  *   bun run bench:vector-gc -- --chunks 100000 --dims 768 --collect 5000
+ *   bun run bench:vector-gc -- --strict --chunks 200000 --dims 1024 --owned 0.005
  */
+
+import type { Database } from "bun:sqlite";
 
 // node:fs/promises for mkdtemp (filesystem structure op)
 import { mkdtemp } from "node:fs/promises";
@@ -23,13 +33,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { SqliteAdapter } from "../src/store/sqlite/adapter";
+import { v2TableName } from "../src/store/vector/coarse-router";
 import {
   AUTO_VECTOR_GC_GRACE_SECONDS,
   collectQueuedGarbage,
   hasQueuedGarbage,
   runVectorGc,
 } from "../src/store/vector/garbage";
-import { createVectorVariantStore } from "../src/store/vector/variants";
+import { rebuildPartitionIndexWithDetails } from "../src/store/vector/partition-index";
+import { searchVectorVariants } from "../src/store/vector/variant-search";
+import {
+  createVectorVariantStore,
+  loadSqliteVec,
+} from "../src/store/vector/variants";
 import { safeRm } from "../test/helpers/cleanup";
 
 const CHUNKS_PER_DOC = 4;
@@ -234,4 +250,274 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
+// ── --strict ────────────────────────────────────────────────────────────────
+
+const MiB = (bytes: number): string => (bytes / 1024 / 1024).toFixed(1);
+
+async function openIndex(path: string): Promise<SqliteAdapter> {
+  const adapter = new SqliteAdapter();
+  const opened = await adapter.open(path, "unicode61");
+  if (!opened.ok) throw new Error(opened.error.message);
+  if (!(await loadSqliteVec(adapter.getRawDb())))
+    throw new Error("sqlite-vec is unavailable");
+  return adapter;
+}
+
+const strictGc = (db: Database) =>
+  runVectorGc(db, { dryRun: false, vecLoaded: true, liveness: "strict" });
+
+/** Child process for the cut run: a strict collection, killed by the parent. */
+async function strictWorker(path: string): Promise<void> {
+  const adapter = await openIndex(path);
+  strictGc(adapter.getRawDb());
+  await adapter.close();
+}
+
+interface IndexFigures {
+  variants: number;
+  vec0Chunks: number;
+  coarseRows: number;
+  mirror: "clean" | "stale";
+  fileBytes: number;
+  freeBytes: number;
+  walBytes: number;
+}
+
+async function figures(
+  path: string,
+  partitionId: string
+): Promise<IndexFigures> {
+  const adapter = await openIndex(path);
+  try {
+    const db = adapter.getRawDb();
+    const n = (sql: string): number =>
+      db.query<{ n: number }, []>(sql).get()?.n ?? 0;
+    const page = n("SELECT page_size AS n FROM pragma_page_size");
+    return {
+      variants: n(
+        `SELECT count(*) AS n FROM vector_variants WHERE partition_id = '${partitionId}'`
+      ),
+      vec0Chunks: n(`SELECT count(*) AS n FROM vec_v1_${partitionId}_chunks`),
+      coarseRows: n(`SELECT count(*) AS n FROM "${v2TableName(partitionId)}"`),
+      mirror:
+        n(
+          `SELECT count(*) AS n FROM vector_mirror_state WHERE partition_id = '${partitionId}' AND dirty = 0`
+        ) === 1
+          ? "clean"
+          : "stale",
+      fileBytes: Bun.file(path).size,
+      freeBytes:
+        n("SELECT freelist_count AS n FROM pragma_freelist_count") * page,
+      walBytes: Bun.file(`${path}-wal`).size,
+    };
+  } finally {
+    await adapter.close();
+  }
+}
+
+/** Ten searches by meaning; the hits' content hashes and distances. */
+async function searchProbe(
+  path: string,
+  partitionId: string,
+  queries: Float32Array[]
+): Promise<string> {
+  const adapter = await openIndex(path);
+  try {
+    const db = adapter.getRawDb();
+    const dims = queries[0]!.length;
+    return JSON.stringify(
+      queries.map((query) =>
+        searchVectorVariants(db, "bench-model", dims, query, 10, {
+          partitionId,
+        })?.map((hit) => [hit.mirrorHash, hit.seq, hit.distance.toFixed(6)])
+      )
+    );
+  } finally {
+    await adapter.close();
+  }
+}
+
+async function strictMain(): Promise<void> {
+  const chunks = Number(flag("--chunks", "200000"));
+  const dimensions = Number(flag("--dims", "1024"));
+  const owned = Number(flag("--owned", "0.005"));
+  const root = await mkdtemp(join(tmpdir(), "gno-vector-gc-strict-bench-"));
+  const built = join(root, "built.sqlite");
+  try {
+    let started = performance.now();
+    const adapter = await openIndex(built);
+    const synced = await adapter.syncCollections(
+      ["notes", "keyword"].map((name) => ({
+        name,
+        path: join(root, name),
+        pattern: "**/*",
+        include: [],
+        exclude: [],
+      }))
+    );
+    if (!synced.ok) throw new Error(synced.error.message);
+    const documents = Math.ceil(chunks / CHUNKS_PER_DOC);
+    const addDocument = async (collection: string, index: number) => {
+      const inserted = await adapter.upsertDocument({
+        collection,
+        relPath: `doc-${index}.md`,
+        sourceHash: `${collection}-source-${index}`,
+        sourceMime: "text/markdown",
+        sourceExt: ".md",
+        sourceSize: 100,
+        sourceMtime: "2026-01-01T00:00:00.000Z",
+        title: `Document ${index}`,
+        mirrorHash: `bench-${index}`,
+      });
+      if (!inserted.ok) throw new Error(inserted.error.message);
+    };
+    for (let index = 0; index < documents; index++) {
+      await addDocument("notes", index);
+      const texts = Array.from(
+        { length: CHUNKS_PER_DOC },
+        (_, seq) => `synthetic body ${index} chunk ${seq}`
+      );
+      await adapter.upsertContent(`bench-${index}`, texts.join("\n"));
+      await adapter.upsertChunks(
+        `bench-${index}`,
+        texts.map((text, seq) => ({
+          seq,
+          pos: seq,
+          text,
+          startLine: seq + 1,
+          endLine: seq + 1,
+        }))
+      );
+    }
+    const db = adapter.getRawDb();
+    const store = await createVectorVariantStore(db, {
+      model: "bench-model",
+      modelFingerprint: "bench-weights",
+      contextSize: 512,
+      truncationPolicy: "tail-v1",
+      dimensions,
+    });
+    const random = prng(7);
+    const vector = () =>
+      Float32Array.from({ length: dimensions }, () => random() * 2 - 1);
+    for (;;) {
+      const pending = store.pending({ limit: 2000 });
+      if (pending.length === 0) break;
+      store.write(pending.map((owner) => ({ owner, embedding: vector() })));
+    }
+    store.activate(store.epoch());
+    rebuildPartitionIndexWithDetails(db, {
+      partitionId: store.partitionId,
+      dimensions,
+    });
+    // The keyword-only collection: identical copies, never embedded.
+    for (let index = 0; index < documents; index++)
+      await addDocument("keyword", index);
+    const keep = Math.max(1, Math.round(documents * owned));
+    const stride = Math.floor(documents / keep);
+    const deleted = Array.from({ length: documents }, (_, i) => i)
+      .filter((i) => i % stride !== 0 || i / stride >= keep)
+      .map((i) => `doc-${i}.md`);
+    const marked = await adapter.markInactive("notes", deleted);
+    if (!marked.ok) throw new Error(marked.error.message);
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    const partitionId = store.partitionId;
+    await adapter.close();
+    console.log(
+      `built ${documents * CHUNKS_PER_DOC} vectors x ${dimensions}d, ${(documents - deleted.length) * CHUNKS_PER_DOC} owned (${documents - deleted.length} of ${documents} notes; every note also in a keyword-only collection) in ${((performance.now() - started) / 1000).toFixed(1)} s`
+    );
+
+    const queries = Array.from({ length: 10 }, vector);
+    const copy = async (name: string): Promise<string> => {
+      const path = join(root, `${name}.sqlite`);
+      await Bun.write(path, Bun.file(built));
+      return path;
+    };
+    const baseline = await searchProbe(built, partitionId, queries);
+    const rows: string[] = [];
+    const row = (label: string, seconds: string, f: IndexFigures) =>
+      rows.push(
+        `| ${label} | ${seconds} | ${f.variants.toLocaleString()} | ${f.vec0Chunks.toLocaleString()} | ${f.coarseRows.toLocaleString()} | ${f.mirror} | ${MiB(f.fileBytes)} | ${MiB(f.freeBytes)} | ${MiB(f.walBytes)} |`
+      );
+    row("before", "-", await figures(built, partitionId));
+    const timed = async (path: string, run: (db: Database) => unknown) => {
+      const opened = await openIndex(path);
+      const t = performance.now();
+      run(opened.getRawDb());
+      const seconds = (performance.now() - t) / 1000;
+      await opened.close();
+      return seconds;
+    };
+
+    const reusePath = await copy("reuse");
+    const reuseSeconds = await timed(reusePath, (target) =>
+      runVectorGc(target, { dryRun: false, vecLoaded: true })
+    );
+    row(
+      "vec gc",
+      reuseSeconds.toFixed(1),
+      await figures(reusePath, partitionId)
+    );
+
+    const strictPath = await copy("strict");
+    const strictSeconds = await timed(strictPath, strictGc);
+    row(
+      "vec gc --strict",
+      strictSeconds.toFixed(1),
+      await figures(strictPath, partitionId)
+    );
+    const strictSearch = await searchProbe(strictPath, partitionId, queries);
+
+    const cutPath = await copy("cut");
+    started = performance.now();
+    const child = Bun.spawn(
+      ["bun", import.meta.path, "--strict-worker", cutPath],
+      { stdout: "inherit", stderr: "inherit" }
+    );
+    await Bun.sleep((strictSeconds * 1000) / 2);
+    child.kill("SIGKILL");
+    await child.exited;
+    const cutSeconds = (performance.now() - started) / 1000;
+    const cut = await figures(cutPath, partitionId);
+    if (
+      child.signalCode !== "SIGKILL" ||
+      cut.variants >= documents * CHUNKS_PER_DOC ||
+      cut.mirror !== "stale"
+    ) {
+      throw new Error(
+        "Inconclusive recovery probe. No confirmed interruption between a committed deletion and the rebuild. Try more chunks."
+      );
+    }
+    row("--strict interrupted", cutSeconds.toFixed(1), cut);
+    const cutSearch = await searchProbe(cutPath, partitionId, queries);
+    const resumeSeconds = await timed(cutPath, strictGc);
+    row(
+      "--strict again",
+      resumeSeconds.toFixed(1),
+      await figures(cutPath, partitionId)
+    );
+    const resumedSearch = await searchProbe(cutPath, partitionId, queries);
+
+    console.log(
+      [
+        "| Run | Wall s | Variants | vec0 chunks | Coarse rows | Mirror | File MiB | Free MiB | WAL MiB |",
+        "|---|---|---|---|---|---|---|---|---|",
+        ...rows,
+      ].join("\n")
+    );
+    console.log(
+      `search results equal to before: strict ${strictSearch === baseline}, after the cut ${cutSearch === baseline}, after the second run ${resumedSearch === baseline}`
+    );
+    if (
+      [strictSearch, cutSearch, resumedSearch].some((hits) => hits !== baseline)
+    )
+      throw new Error("Strict GC search results differed from the baseline.");
+  } finally {
+    await safeRm(root);
+  }
+}
+
+const worker = process.argv.indexOf("--strict-worker");
+if (worker >= 0) await strictWorker(process.argv[worker + 1]!);
+else if (process.argv.includes("--strict")) await strictMain();
+else await main();
