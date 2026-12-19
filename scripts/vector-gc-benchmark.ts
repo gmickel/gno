@@ -477,11 +477,18 @@ async function strictMain(): Promise<void> {
     await Bun.sleep((strictSeconds * 1000) / 2);
     child.kill("SIGKILL");
     await child.exited;
-    row(
-      "--strict killed at half",
-      ((performance.now() - started) / 1000).toFixed(1),
-      await figures(cutPath, partitionId)
-    );
+    const cutSeconds = (performance.now() - started) / 1000;
+    const cut = await figures(cutPath, partitionId);
+    if (
+      child.signalCode !== "SIGKILL" ||
+      cut.variants >= documents * CHUNKS_PER_DOC ||
+      cut.mirror !== "stale"
+    ) {
+      throw new Error(
+        "Inconclusive recovery probe. No confirmed interruption between a committed deletion and the rebuild. Try more chunks."
+      );
+    }
+    row("--strict interrupted", cutSeconds.toFixed(1), cut);
     const cutSearch = await searchProbe(cutPath, partitionId, queries);
     const resumeSeconds = await timed(cutPath, strictGc);
     row(
@@ -501,6 +508,10 @@ async function strictMain(): Promise<void> {
     console.log(
       `search results equal to before: strict ${strictSearch === baseline}, after the cut ${cutSearch === baseline}, after the second run ${resumedSearch === baseline}`
     );
+    if (
+      [strictSearch, cutSearch, resumedSearch].some((hits) => hits !== baseline)
+    )
+      throw new Error("Strict GC search results differed from the baseline.");
   } finally {
     await safeRm(root);
   }

@@ -647,13 +647,10 @@ function collectPartitionStrict(
     return;
   }
 
-  // A clean coarse mirror's recall check outlives the rebuild, as it outlives
-  // the default rule's removals, unless the rebuild's fresh check is lower:
-  // collection never makes the coarse route more permissive. A mirror already
-  // stale (a cut run) gets the fresh check any repair gives.
-  const v2Before = readV2MirrorState(db, row.partition_id);
-  const keptCheck =
-    result.rebuilt && v2Before?.dirty === 0 ? storedCheck(v2Before) : null;
+  // An interrupted rebuild leaves its prior check on the dirty mirror.
+  const keptCheck = result.rebuilt
+    ? storedCheck(readV2MirrorState(db, row.partition_id))
+    : null;
   for (let start = 0; start < garbage.length; start += options.batchSize) {
     const ids = garbage.slice(start, start + options.batchSize);
     db.transaction(() => {
@@ -665,9 +662,24 @@ function collectPartitionStrict(
         "strict"
       );
       const removeIds = removable.map((v) => v.variant_id);
-      if (result.rebuilt)
+      if (result.rebuilt) {
         removeVariants(db, row.partition_id, removeIds, "none");
-      else removeKeepingMirror(db, row.partition_id, removeIds, access);
+        // Delete triggers clear the entire state row. Save the check in the
+        // same transaction without letting readers use the stale mirror.
+        if (keptCheck && removeIds.length > 0) {
+          db.run(
+            `INSERT OR REPLACE INTO vector_mirror_v2_state
+               (partition_id, dirty, check_recall, check_queries, check_coarse_k)
+             VALUES (?, 1, ?, ?, ?)`,
+            [
+              row.partition_id,
+              keptCheck.recall,
+              keptCheck.queries,
+              keptCheck.coarseK,
+            ]
+          );
+        }
+      } else removeKeepingMirror(db, row.partition_id, removeIds, access);
       dequeue(db, row.partition_id, ids);
       for (const v of removable) {
         result.variants += 1;

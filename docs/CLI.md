@@ -2511,7 +2511,9 @@ gno vec prune --vacuum      # Prune and run in-place SQLite VACUUM to shrink the
   deleting rows, which freed 0.8 GB less inside the file. Stopping a strict run
   at any point (Ctrl-C, a timeout, a crash) is safe: search keeps working,
   reading the stored vectors directly until the indexes are rebuilt, and
-  running the command again finishes the job. `--dry-run --strict` reports
+  running the command again finishes the job. A restart preserves the same
+  recall check as an uninterrupted run, so a failed check still keeps search
+  exact. `--dry-run --strict` reports
   what a strict run would remove and rebuild.
 - `prune` - Remove superseded legacy `vec_<hash>` tables and `content_vectors`
   rows for models that already have an activated v1 vector partition, plus

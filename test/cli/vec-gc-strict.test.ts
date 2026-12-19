@@ -7,7 +7,7 @@
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 // Bun has no directory creation or OS/path equivalents.
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -102,7 +102,7 @@ beforeAll(async () => {
   await mkdir(notesDir, { recursive: true });
   await mkdir(keywordDir, { recursive: true });
   for (const [relPath, body] of Object.entries(SIMILARITY_DOCS))
-    await writeFile(join(notesDir, relPath), body);
+    await Bun.write(join(notesDir, relPath), body);
   process.env.GNO_CONFIG_DIR = join(testDir, "config");
   process.env.GNO_DATA_DIR = join(testDir, "data");
   process.env.GNO_CACHE_DIR = join(testDir, "cache");
@@ -119,7 +119,7 @@ beforeAll(async () => {
   // A collection that is only searched by keyword holds copies of alpha and
   // gamma; then both notes are deleted.
   for (const relPath of ["alpha.md", "gamma.md"])
-    await writeFile(join(keywordDir, relPath), SIMILARITY_DOCS[relPath]!);
+    await Bun.write(join(keywordDir, relPath), SIMILARITY_DOCS[relPath]!);
   expect(
     (await cli("collection", "add", keywordDir, "--name", "keyword")).code
   ).toBe(0);
