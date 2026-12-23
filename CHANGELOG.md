@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `gno embed` shows the backend, chunks per second, chunks left and the estimated time while it runs, and `--json` reports them as `backend`, `chunksPerSecond` and `estimatedSeconds`. `gno doctor` reports the last measured speed and how long the pending chunks will take. It warns when that is more than an hour or when another backend was at least 1.5 times faster on the same machine.
+- On an integrated GPU that embeds fewer than 2 chunks per second, `gno embed` suggests one short comparison run on the CPU. GNO never switches the backend itself.
+- `gno models verify` checks the models on disk against the SHA-256 hashes Hugging Face publishes and prints the repair steps for a damaged one. Run it once after updating, because earlier versions did not check their downloads. `gno doctor` lists models that were never verified.
+
+### Changed
+
+- `gno models pull --force` keeps the cached model until the new download has been checked. `gno models pull` no longer downloads in offline mode.
+
+### Fixed
+
+- Embedding with a local model now works on slow or busy machines with the default settings. GNO measures the time per chunk and sizes its batches to finish well within `models.inferenceTimeout`; a batch that still times out is retried in smaller ones. Previously a CPU or an integrated GPU could time out on every batch of 64 and embed nothing. Batches on fast GPUs stay as large as before.
+- GNO compares every model it downloads with the SHA-256 published by Hugging Face. A damaged file is deleted and downloaded once more, and a second damaged file fails with both hashes. Previously a damaged file of the right size loaded normally and produced wrong vectors.
+- When a model had to reload after a timeout, embeddings of the batch before it could be computed but not saved. They are now stored after the reload.
+
 ## [2.22.0] - 2026-12-19
 
 Thanks to @DanielKillenberger for strict vector cleanup and the benchmarks in #384.

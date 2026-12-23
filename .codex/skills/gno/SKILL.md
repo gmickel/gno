@@ -90,7 +90,7 @@ Recipe rules:
 | **Context**  | `context add/list/rm/check/build/verify/watch/watches/reverify/unwatch`                                         | Configure guidance or compile, verify, and watch saved evidence Capsules |
 | **Changes**  | `changes`, `diff`, `impact`                                                                                     | Inspect bounded metadata history and dependency impact                   |
 | **Traces**   | `trace list/show/label/export/replay/delete/purge`                                                              | Manage and replay private retrieval receipts                             |
-| **Models**   | `models list/use/pull/clear/path`                                                                               | Manage local AI models                                                   |
+| **Models**   | `models list/use/pull/verify/clear/path`                                                                        | Manage local AI models                                                   |
 | **Serve**    | `serve`, `daemon`                                                                                               | One resident Web/headless gateway and watcher                            |
 | **Publish**  | `publish export`                                                                                                | Export gno.sh publish artifacts                                          |
 | **Memory**   | `remember`, `recall`                                                                                            | Fact-granular agent memory with explicit scopes and supersession         |

@@ -1257,6 +1257,25 @@ HTTP embedding endpoint), each batch is searchable as soon as it is written.
 `--dry-run` ignores the limits, and the limits cannot be combined with
 `--force`.
 
+While it runs, `gno embed` shows the backend, the speed, the chunks left and the
+estimated time:
+
+```text
+Embedded 1,240/39,902 chunks | CPU | 0.48 chunks/s | 38,662 left, about 22.4 h
+```
+
+`--json` reports the same as `backend`, `chunksPerSecond` and
+`estimatedSeconds`. GNO measures how fast this machine embeds and sizes its
+batches to match: a slow CPU or a busy GPU gets small batches that finish well
+within `models.inferenceTimeout`, a fast GPU full ones. `--batch-size` is the
+upper limit (64 by default). If a batch still times out, GNO retries it in
+smaller ones.
+
+An integrated GPU can be slower than the CPU next to it. When GNO sees one embed
+fewer than 2 chunks per second, it suggests a short comparison run with
+`GNO_LLAMA_GPU=false`. `gno doctor` then names the faster backend. Your choice of
+backend is never changed for you.
+
 Switching backend (`GNO_LLAMA_GPU`), Bun version or thread count resumes the
 backlog in the existing partition when a measured sample of stored chunks
 reproduces its vectors. When it does not, embedding would build a separate
@@ -1759,6 +1778,13 @@ gno models pull --gen
 gno models pull --force   # Re-download even if cached
 ```
 
+GNO compares every download from Hugging Face with the SHA-256 published for the
+file. A damaged download is deleted and fetched once more; if the second one is
+damaged too, the command fails and shows both hashes. `--force` keeps the cached
+file until the new one has been checked. If no published hash can be read, GNO
+keeps the model, tells you, and `gno models verify` can check it later. In
+offline mode nothing is downloaded.
+
 Downloaded and cached local GGUF files are validated before use. If a proxy,
 firewall, captive portal, or HTML error page is cached instead of a GGUF, GNO
 removes the bad cached file and reports a specific recovery error. Explicit
@@ -1798,6 +1824,24 @@ Recommended workflow:
 3. only replace defaults after repeated measured wins
 
 See [Fine-Tuned Models](FINE-TUNED-MODELS.md) for the full promotion and troubleshooting workflow.
+
+### gno models verify
+
+Check the models on disk against the hashes Hugging Face publishes. Run it once
+after updating: earlier versions did not check their downloads.
+
+```bash
+gno models verify
+gno models verify --json
+```
+
+A damaged model can still load and return plausible but wrong results. When GNO
+finds one, it exits with code 2 and prints the repair. For an embedding model:
+
+```bash
+gno models pull --embed --force   # download again
+gno embed --new-partition         # re-embed; the old vectors cannot be reused
+```
 
 ### gno models clear
 
@@ -2416,6 +2460,11 @@ Checks include:
 - local model cache readiness
 - embedding fingerprint freshness: current fingerprint, pending/stale chunks,
   legacy empty-fingerprint vectors, and mixed stored fingerprint groups
+- embedding speed: backend, last measured chunks per second on this machine and
+  the time to embed the pending chunks (`embedding-rate`; warns above one hour,
+  or when another backend was measured at least 1.5 times faster here)
+- downloaded models never verified against the published hash, or found damaged
+  by `gno models verify` (`model-integrity`)
 - vector partitions: the partition this runtime's retrieval uses, every other partition with
   state, chunk count and provenance, and runtimes measured incompatible
   (`vector-partitions`, warns when anything beyond one healthy partition exists)

@@ -129,7 +129,7 @@ gno collection clear-embeddings <name> [--all] [--json]
 gno embed [collection] [--collection <name>] [--force] [--model <uri>] [--batch-size <n>] [--max-chunks <n>] [--max-seconds <n>] [--dry-run] [--new-partition]
 ```
 
-Default foreground `--batch-size` is `64` (background embedding is capped at `32`). Use `--max-chunks` or `--max-seconds` to process a large backlog in bounded slices.
+`--batch-size` is an upper limit, `64` by default (background embedding is capped at `32`): GNO sizes batches of a local model from its measured speed, so slow machines need no longer `models.inferenceTimeout`. Progress and `--json` report `backend`, `chunksPerSecond` and `estimatedSeconds`; `gno doctor` (`embedding-rate`) reports the last speed, the time to clear the backlog and a faster backend measured on this machine. Use `--max-chunks` or `--max-seconds` to process a large backlog in bounded slices.
 
 Switching `GNO_LLAMA_GPU`, Bun version or thread count resumes the existing
 vector partition when a measured sample of stored chunks matches. If it does
@@ -869,7 +869,19 @@ gno models pull [--all|--embed|--rerank|--gen] [--force]
 
 Cached/local model files are validated as GGUF before use. If the cache contains
 HTML or another non-GGUF response, rerun with `--force` after fixing network
-access.
+access. Downloads are compared with the SHA-256 Hugging Face publishes; a second
+damaged download fails.
+
+### gno models verify
+
+```bash
+gno models verify [--json]
+```
+
+Checks downloaded models against the published SHA-256. Exits 2 and prints the
+repair steps when one is damaged: for an embedding model
+`gno models pull --embed --force`, then `gno embed --new-partition`. Use it when
+semantic results look wrong although indexing succeeded.
 
 ### gno models clear
 

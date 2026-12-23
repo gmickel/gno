@@ -3652,6 +3652,7 @@ function wireManagementCommands(program: Command): void {
         expand: Boolean(cmdOpts.expand),
         gen: Boolean(cmdOpts.gen),
         force: Boolean(cmdOpts.force),
+        offline: globals.offline,
         onProgress: showProgress ? createProgressRenderer() : undefined,
       });
 
@@ -3660,6 +3661,30 @@ function wireManagementCommands(program: Command): void {
       process.stdout.write(`${formatModelsPull(result)}\n`);
       if (result.failed > 0) {
         throw new CliError("RUNTIME", `${result.failed} model(s) failed`);
+      }
+    });
+
+  modelsCmd
+    .command("verify")
+    .description("Compare cached models with the hashes Hugging Face publishes")
+    .option("--json", "JSON output")
+    .action(async (cmdOpts: Record<string, unknown>) => {
+      const format = getFormat(cmdOpts);
+      assertFormatSupported(CMD.modelsVerify, format);
+      const globals = getGlobals();
+      const { modelsVerify, formatModelsVerify } =
+        await import("./commands/models");
+      const result = await modelsVerify({
+        configPath: globals.config,
+        offline: globals.offline,
+      });
+      process.stdout.write(
+        `${formatModelsVerify(result, { json: format === "json" })}\n`
+      );
+      if (result.damaged > 0) {
+        throw new CliError("RUNTIME", `${result.damaged} model(s) damaged`, {
+          silent: true,
+        });
       }
     });
 

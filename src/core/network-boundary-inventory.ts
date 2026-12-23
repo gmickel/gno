@@ -192,6 +192,15 @@ export const NETWORK_BOUNDARY_INVENTORY = [
     enforcement: "collection_policy",
   },
   {
+    // Sends a model's public repository and file name to its download endpoint.
+    id: "published-model-hash",
+    key: "src/llm/published-hash.ts::fetch#1",
+    path: "src/llm/published-hash.ts",
+    primitive: "fetch",
+    action: null,
+    enforcement: "no_collection_data",
+  },
+  {
     id: "browser-blob-read",
     key: "src/serve/public/components/ai-elements/prompt-input.tsx::fetch#1",
     path: "src/serve/public/components/ai-elements/prompt-input.tsx",

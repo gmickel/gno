@@ -30,3 +30,9 @@ export {
   type ModelsPullResult,
   modelsPull,
 } from "./pull";
+export {
+  formatModelsVerify,
+  type ModelsVerifyOptions,
+  type ModelsVerifyResult,
+  modelsVerify,
+} from "./verify";

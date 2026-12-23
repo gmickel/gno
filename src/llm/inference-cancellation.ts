@@ -30,6 +30,7 @@ export class InferenceSettlement<T> {
   private delivered = false;
   private executionStarted = false;
   private executionDeadline?: number;
+  private executedMs?: number;
   private result?: LlmResult<T>;
   private deadlineTimer?: ReturnType<typeof setTimeout>;
   private executionTimer?: ReturnType<typeof setTimeout>;
@@ -65,6 +66,11 @@ export class InferenceSettlement<T> {
     return this.state === "native-active";
   }
 
+  /** Evaluation time without queueing or model load, once native work settled. */
+  get executionMs(): number | undefined {
+    return this.executedMs;
+  }
+
   /** Claim before starting model/context load, including noncooperative creation. */
   startNative(): boolean {
     this.checkDeadline();
@@ -94,6 +100,9 @@ export class InferenceSettlement<T> {
     if (!this.ownsNative) return;
     this.checkDeadline();
     clearTimeout(this.executionTimer);
+    if (this.executionDeadline !== undefined)
+      this.executedMs =
+        performance.now() - (this.executionDeadline - this.inferenceTimeout);
     this.executionDeadline = undefined;
     this.result = result;
     this.state = this.delivered ? "settled" : "response-pending";

@@ -226,7 +226,8 @@ gno models pull --gen     # Required for --answer
 GNO validates cached/local `.gguf` files before loading them. If a network
 proxy, firewall, captive portal, or Hugging Face HTML error page is cached
 instead of a model, GNO removes the bad cached file and asks you to retry with
-`gno models pull --force`.
+`gno models pull --force`. Downloads from Hugging Face are also compared with the
+published SHA-256; `gno models verify` checks models that are already on disk.
 
 Model presets select the model artifact used for each role. Actual download and
 cache use depends on artifact versions, quantization, and files already cached:

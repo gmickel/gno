@@ -384,6 +384,43 @@
               }
             }
           },
+          "embeddingRate": {
+            "type": "object",
+            "description": "Last measured embedding speed on this machine (embedding-rate check); absent when never measured",
+            "additionalProperties": false,
+            "required": [
+              "backend",
+              "chunksPerSecond",
+              "measuredAt",
+              "pendingChunks",
+              "estimatedSeconds"
+            ],
+            "properties": {
+              "backend": { "type": "string" },
+              "chunksPerSecond": { "type": "number", "minimum": 0 },
+              "measuredAt": { "type": "string" },
+              "pendingChunks": { "type": "integer", "minimum": 0 },
+              "estimatedSeconds": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Time to embed the pending chunks at this speed"
+              },
+              "faster": {
+                "type": "object",
+                "description": "Another backend measured at least 1.5 times faster on this machine",
+                "additionalProperties": false,
+                "required": ["backend", "chunksPerSecond", "setting"],
+                "properties": {
+                  "backend": { "type": "string" },
+                  "chunksPerSecond": { "type": "number", "minimum": 0 },
+                  "setting": {
+                    "type": "string",
+                    "description": "Environment setting that selects it"
+                  }
+                }
+              }
+            }
+          },
           "embeddingFingerprint": {
             "type": "object",
             "description": "Embedding freshness fingerprint diagnostics",

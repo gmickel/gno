@@ -11,6 +11,7 @@ import { getModelsCachePath } from "../../../app/constants";
 import { loadConfig } from "../../../config";
 import { ModelCache } from "../../../llm/cache";
 import { isHttpRerankUri } from "../../../llm/httpRerank";
+import { resolveDownloadPolicy } from "../../../llm/policy";
 import { getActivePreset } from "../../../llm/registry";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -34,6 +35,8 @@ export interface ModelsPullOptions {
   gen?: boolean;
   /** Force re-download */
   force?: boolean;
+  /** `--offline`: make no request (HF_HUB_OFFLINE and GNO_OFFLINE also apply) */
+  offline?: boolean;
   /** Progress callback for UI (omit to disable progress) */
   onProgress?: (type: ModelType, progress: DownloadProgress) => void;
   /** Stop before the next model and suppress subsequent work. */
@@ -109,6 +112,9 @@ export async function modelsPull(
   const preset = getActivePreset(config);
   const cache = deps.cache ?? new ModelCache(getModelsCachePath());
   const types = getTypesToPull(options);
+  const { offline } = resolveDownloadPolicy(process.env, {
+    offline: options.offline,
+  });
 
   const results: ModelPullResult[] = [];
   let failed = 0;
@@ -149,6 +155,17 @@ export async function modelsPull(
         skipped += 1;
         continue;
       }
+    }
+
+    if (offline && uri.startsWith("hf:")) {
+      results.push({
+        type,
+        uri,
+        ok: false,
+        error: "offline mode is on; no download was started",
+      });
+      failed += 1;
+      continue;
     }
 
     // Download the model

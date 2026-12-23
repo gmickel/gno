@@ -12,6 +12,7 @@ import { arch, platform } from "node:os";
 
 import type { Config } from "../../config/types";
 import type { ActivationStatus } from "../../core/activation-status";
+import type { ModelCacheEntry } from "../../llm/types";
 import type {
   VectorPartitionStatus,
   VectorRuntimeStatus,
@@ -32,9 +33,17 @@ import {
 } from "../../core/findings-run-state";
 import { formatVectorPartitionLines } from "../../core/vector-partition-status";
 import { getEmbeddingFingerprint } from "../../embed/fingerprint";
+import {
+  backendSetting,
+  fasterBackend,
+  formatEstimate,
+  formatRate,
+} from "../../embed/rate-report";
+import { backendOf, readEmbedRates } from "../../embed/rate-store";
 import { getCodeChunkingStatus } from "../../ingestion/chunker";
 import { checkCollectionRoots } from "../../ingestion/source-availability/root";
 import { ModelCache } from "../../llm/cache";
+import { isHttpModelUri } from "../../llm/httpEmbedding";
 import { getActivePreset, resolveModelUri } from "../../llm/registry";
 import { SqliteAdapter } from "../../store/sqlite/adapter";
 import { loadFts5Snowball } from "../../store/sqlite/fts5-snowball";
@@ -45,7 +54,10 @@ import {
 } from "../../store/sqlite/setup";
 import { COARSE_ROUTER_DEFAULTS } from "../../store/vector/coarse-router";
 import { getStoredEmbeddingFingerprint } from "../../store/vector/freshness";
-import { currentOwnerCount } from "../../store/vector/runtime-compat";
+import {
+  currentOwnerCount,
+  recordedRuntimeCaller,
+} from "../../store/vector/runtime-compat";
 import { storedVectorPartition } from "../../store/vector/status";
 import {
   checkRegistrationRuntimes,
@@ -77,6 +89,19 @@ export interface DoctorCheck {
   /** Vector partitions; `retrieval` marks the one status and search use */
   vectorPartitions?: VectorPartitionStatus[];
   vectorRuntime?: VectorRuntimeStatus;
+  /** Last measured embedding speed on this machine (embedding-rate check) */
+  embeddingRate?: EmbeddingRateHealth;
+}
+
+export interface EmbeddingRateHealth {
+  backend: string;
+  chunksPerSecond: number;
+  measuredAt: string;
+  pendingChunks: number;
+  /** Time to embed the pending chunks at this speed. */
+  estimatedSeconds: number;
+  /** Another backend measured on this machine, when clearly faster. */
+  faster?: { backend: string; chunksPerSecond: number; setting: string };
 }
 
 export interface EmbeddingFingerprintGroup {
@@ -282,7 +307,41 @@ async function checkModels(config: Config): Promise<DoctorCheck[]> {
     });
   }
 
+  const integrity = await checkModelIntegrity(cache);
+  if (integrity) checks.push(integrity);
   return checks;
+}
+
+/** Reports recorded verification results; hashes nothing and stays offline. */
+async function checkModelIntegrity(
+  cache: ModelCache
+): Promise<DoctorCheck | undefined> {
+  const name = "model-integrity";
+  const models: ModelCacheEntry[] = [];
+  for (const model of await cache.list())
+    if (await Bun.file(model.path).exists()) models.push(model);
+  if (!models.length) return undefined;
+  const damaged = models.filter((m) => m.verification === "damaged");
+  if (damaged.length)
+    return {
+      name,
+      status: "warn",
+      message: `${damaged.length} cached model(s) differ from the file Hugging Face publishes. Run: gno models verify`,
+      details: damaged.map((m) => `${m.type}: ${m.uri}`),
+    };
+  const unverified = models.filter((m) => m.verification !== "verified");
+  if (unverified.length)
+    return {
+      name,
+      status: "info",
+      message: `${unverified.length} cached model(s) never verified against the published SHA-256. Run: gno models verify`,
+      details: unverified.map((m) => `${m.type}: ${m.uri}`),
+    };
+  return {
+    name,
+    status: "ok",
+    message: `${models.length} cached model(s) verified`,
+  };
 }
 
 function checkCodeChunking(): DoctorCheck {
@@ -299,6 +358,74 @@ function checkCodeChunking(): DoctorCheck {
 }
 
 const FINGERPRINT_DISPLAY_LENGTH = 12;
+const LONG_BACKLOG_SECONDS = 3600;
+
+/** Reads stored measurements only; never loads a model. */
+async function checkEmbeddingRate(
+  db: Database,
+  model: string,
+  pendingChunks: number
+): Promise<DoctorCheck[]> {
+  if (isHttpModelUri(model)) return [];
+  const name = "embedding-rate";
+  const rates = await readEmbedRates(model);
+  const runtime = recordedRuntimeCaller(db, model)?.runtime;
+  const current = rates.find((rate) => rate.runtime === runtime);
+  if (!current)
+    return [
+      {
+        name,
+        status: "info",
+        message:
+          "embedding speed not measured on this machine yet; `gno embed` measures it",
+      },
+    ];
+  const backend = backendOf(current.label);
+  const chunksPerSecond = 1000 / current.msPerChunk;
+  const estimatedSeconds = Math.ceil(
+    (pendingChunks * current.msPerChunk) / 1000
+  );
+  const faster = fasterBackend(rates, {
+    backend,
+    msPerChunk: current.msPerChunk,
+  });
+  const details: string[] = [];
+  if (estimatedSeconds > LONG_BACKLOG_SECONDS)
+    details.push(
+      "Embed in slices that release the index in between: gno embed --max-seconds 300"
+    );
+  if (faster)
+    details.push(
+      `${faster.backend} was measured at ${formatRate(1000 / faster.msPerChunk)} on this machine. Set ${backendSetting(faster.backend)} to use it.`
+    );
+  const backlog = pendingChunks
+    ? `${pendingChunks.toLocaleString()} pending chunks need ${formatEstimate(estimatedSeconds * 1000)}`
+    : "nothing pending";
+  return [
+    {
+      name,
+      status: details.length ? "warn" : "ok",
+      message: `${backend}, ${formatRate(chunksPerSecond)}; ${backlog}`,
+      details: details.length ? details : undefined,
+      embeddingRate: {
+        backend,
+        chunksPerSecond: Number(chunksPerSecond.toFixed(2)),
+        measuredAt: current.measuredAt,
+        pendingChunks,
+        estimatedSeconds,
+        ...(faster
+          ? {
+              faster: {
+                backend: faster.backend,
+                chunksPerSecond: Number((1000 / faster.msPerChunk).toFixed(2)),
+                setting: backendSetting(faster.backend),
+              },
+            }
+          : {}),
+      },
+    },
+  ];
+}
 
 function shortFingerprint(fingerprint: string): string {
   return fingerprint.slice(0, FINGERPRINT_DISPLAY_LENGTH);
@@ -473,8 +600,9 @@ async function checkEmbeddingFingerprints(
       details: details.length > 0 ? details : undefined,
       embeddingFingerprint: health,
     };
+    const rateChecks = await checkEmbeddingRate(db, model, pendingChunks);
     const partitions = statusResult.value.vectorPartitions;
-    if (!partitions) return [fingerprintCheck];
+    if (!partitions) return [fingerprintCheck, ...rateChecks];
     const runtime = statusResult.value.vectorRuntime;
     const partitionLines = formatVectorPartitionLines(partitions, runtime);
     const retrieval = partitions.find((p) => p.retrieval);
@@ -514,6 +642,7 @@ async function checkEmbeddingFingerprints(
     }
     return [
       fingerprintCheck,
+      ...rateChecks,
       {
         name: "vector-partitions",
         status: partitionLines.length ? "warn" : "ok",

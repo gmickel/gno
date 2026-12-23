@@ -14,6 +14,7 @@ import type {
   VectorStatsPort,
 } from "../store/vector";
 import type { VectorVariantStore } from "../store/vector/variants";
+import type { EmbedBatchSizer } from "./batch-sizing";
 import type { AcquireWriteTurn } from "./retry";
 
 import { isHttpModelUri } from "../llm/httpEmbedding";
@@ -31,7 +32,9 @@ import {
 } from "../store/vector/runtime-compat";
 import { getVectorStatsDatabase } from "../store/vector/stats";
 import { createVectorVariantStore } from "../store/vector/variants";
+import { createEmbedBatchSizer, embedTextsSized } from "./batch-sizing";
 import { getEmbeddingFingerprint } from "./fingerprint";
+import { formatEstimate } from "./rate-report";
 import {
   chunkRetryKey,
   embedAndStoreBatch,
@@ -76,6 +79,8 @@ export interface EmbedBacklogDeps {
    * failed; seconds run from the start of the pass.
    */
   limits?: EmbedRunLimits;
+  /** Set by `prepareEmbeddingBacklog` for local models: sizes each batch. */
+  sizer?: EmbedBatchSizer;
 }
 
 export interface EmbedRunLimits {
@@ -419,19 +424,11 @@ export async function embedBacklog(
   }
 }
 
-function formatEstimate(ms: number): string {
-  const seconds = Math.max(1, Math.round(ms / 1000));
-  if (seconds < 90) return `about ${seconds} s`;
-  const minutes = Math.round(seconds / 60);
-  return minutes < 90
-    ? `about ${minutes} min`
-    : `about ${(minutes / 60).toFixed(1)} h`;
-}
-
 /** Time this port on a few current chunks when no compatibility sample ran. */
 async function measureEmbedRate(
   db: Database,
-  port: EmbeddingPort
+  port: EmbeddingPort,
+  sizer: EmbedBatchSizer | undefined
 ): Promise<number | undefined> {
   const inputs = db
     .query<{ text: string; title: string | null }, []>(`
@@ -445,6 +442,11 @@ async function measureEmbedRate(
     );
   if (!inputs.length) return undefined;
   const startedAt = performance.now();
+  if (sizer) {
+    await embedTextsSized(port, inputs, sizer);
+    const measured = sizer.measured;
+    return measured && measured.ms / measured.chunks;
+  }
   const result = await port.embedBatch(inputs);
   return result.ok
     ? (performance.now() - startedAt) / inputs.length
@@ -456,7 +458,8 @@ async function separatePartitionMessage(
   db: Database,
   port: EmbeddingPort,
   reason: string,
-  msPerChunk: number | undefined
+  msPerChunk: number | undefined,
+  sizer: EmbedBatchSizer | undefined
 ): Promise<string> {
   const chunks = db
     .query<{ count: number }, []>(`
@@ -464,7 +467,7 @@ async function separatePartitionMessage(
       JOIN content_chunks c ON c.mirror_hash = d.mirror_hash WHERE d.active = 1
     `)
     .get()!.count;
-  const rate = msPerChunk ?? (await measureEmbedRate(db, port));
+  const rate = msPerChunk ?? (await measureEmbedRate(db, port, sizer));
   const estimate =
     rate === undefined
       ? "no estimate: embedding could not be timed"
@@ -487,10 +490,12 @@ export async function prepareEmbeddingBacklog(
       if (identity && primary) {
         const identitySnapshot = JSON.stringify(identity);
         const dimensions = primary.dimensions;
+        const sizer = await createEmbedBatchSizer(deps.embedPort);
         const resolved = await resolveRuntimePartition(
           db,
           deps.embedPort,
-          primary
+          primary,
+          sizer
         );
         if (resolved.blocked && !deps.allowNewPartition)
           return err(
@@ -499,7 +504,8 @@ export async function prepareEmbeddingBacklog(
               db,
               deps.embedPort,
               resolved.blocked.reason,
-              resolved.msPerChunk
+              resolved.msPerChunk,
+              sizer
             )
           );
         const variantStore = await createVectorVariantStore(
@@ -517,6 +523,7 @@ export async function prepareEmbeddingBacklog(
         return ok({
           ...deps,
           variantStore,
+          sizer,
           identityStillCurrent: () =>
             (deps.identityStillCurrent?.() ?? true) &&
             deps.embedPort.modelUri === deps.modelUri &&

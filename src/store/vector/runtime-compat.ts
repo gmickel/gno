@@ -14,7 +14,13 @@ import type { Database } from "bun:sqlite";
 import type { EmbeddingPort } from "../../llm/types";
 import type { VectorVariantIdentity } from "./types";
 
+import {
+  createEmbedBatchSizer,
+  type EmbedBatchSizer,
+  embedTextsSized,
+} from "../../embed/batch-sizing";
 import { getVariantModelFingerprint } from "../../embed/fingerprint";
+import { recordInferenceTimeout } from "../../llm/inference-scope";
 import { runtimeCallerKey } from "../../llm/native-worker/embedding-identity";
 import { formatDocForEmbedding } from "../../pipeline/contextual";
 import { decodeEmbedding } from "./sqlite-vec";
@@ -189,23 +195,57 @@ function cachedVerdict(
     : undefined;
 }
 
+/** Embed every sample input, in batches this machine finishes in time. */
+async function embedSample(
+  port: EmbeddingPort,
+  inputs: string[],
+  sizer: EmbedBatchSizer | undefined
+): Promise<{ vectors: (number[] | null)[]; ms: number }> {
+  const startedAt = performance.now();
+  if (!sizer) {
+    const result = await port.embedBatch(inputs);
+    if (!result.ok) throw new Error(result.error.message);
+    return { vectors: result.value, ms: performance.now() - startedAt };
+  }
+  const before = sizer.measured?.ms ?? 0;
+  const result = await embedTextsSized(port, inputs, sizer, {
+    requireAll: true,
+  }).catch((cause: unknown) => {
+    // A search that verifies its runtime reports the timeout to its caller.
+    recordInferenceTimeout();
+    throw cause;
+  });
+  const failure = result.ok
+    ? result.value.failureSamples[0]
+    : result.error.message;
+  if (!result.ok || result.value.fallbackErrors)
+    throw new Error(failure ?? "Embedding the verification sample failed");
+  const measured = (sizer.measured?.ms ?? 0) - before;
+  return {
+    vectors: result.value.vectors,
+    ms: measured || performance.now() - startedAt,
+  };
+}
+
 /** Re-embed the sample and cache the verdict. Throws only on embedding failure. */
 async function measureVerdict(
   db: Database,
   port: EmbeddingPort,
   partitionId: string,
   model: string,
-  runtime: Runtime
+  runtime: Runtime,
+  sizer: EmbedBatchSizer | undefined
 ): Promise<Verdict> {
   const sample = sampleStored(db, partitionId, model);
   if (!sample.length) return { verdict: "unverified" };
-  const startedAt = performance.now();
-  const result = await port.embedBatch(sample.map((entry) => entry.input));
-  if (!result.ok) throw new Error(result.error.message);
-  const sampleMs = performance.now() - startedAt;
+  const { vectors, ms: sampleMs } = await embedSample(
+    port,
+    sample.map((entry) => entry.input),
+    sizer
+  );
   let minCosine = 1;
   for (const [index, entry] of sample.entries()) {
-    const fresh = result.value[index];
+    const fresh = vectors[index];
     minCosine = Math.min(
       minCosine,
       fresh && fresh.length === entry.embedding.length
@@ -241,11 +281,12 @@ async function verdictFor(
   port: EmbeddingPort,
   partitionId: string,
   model: string,
-  runtime: Runtime
+  runtime: Runtime,
+  sizer: EmbedBatchSizer | undefined
 ): Promise<Verdict> {
   return (
     cachedVerdict(db, partitionId, runtime.fingerprint) ??
-    measureVerdict(db, port, partitionId, model, runtime)
+    measureVerdict(db, port, partitionId, model, runtime, sizer)
   );
 }
 
@@ -267,7 +308,8 @@ async function rekeyLegacy(
   db: Database,
   port: EmbeddingPort,
   primary: VectorVariantIdentity,
-  runtime: Runtime
+  runtime: Runtime,
+  sizer: EmbedBatchSizer | undefined
 ): Promise<LegacyOutcome> {
   const legacy = db
     .query<LegacyPartition, [string, number]>(`
@@ -285,7 +327,8 @@ async function rekeyLegacy(
       port,
       partition.partition_id,
       primary.model,
-      runtime
+      runtime,
+      sizer
     );
     msPerChunk ??= measured.msPerChunk;
     if (measured.verdict === "compatible")
@@ -477,7 +520,8 @@ export function selectRuntimePartition(
 export async function resolveRuntimePartition(
   db: Database,
   port: EmbeddingPort,
-  primary: VectorVariantIdentity
+  primary: VectorVariantIdentity,
+  embedSizer?: EmbedBatchSizer
 ): Promise<RuntimePartition> {
   const identity = port.getIdentity?.();
   if (!identity) throw new Error("Verified embedding identity required");
@@ -500,14 +544,18 @@ export async function resolveRuntimePartition(
         blocked: { reason: selection.reason, separate: selection.separate },
         msPerChunk,
       };
+    // Searches resolve on every start; only a missing verdict needs a sizer.
+    const sizer = embedSizer ?? (await createEmbedBatchSizer(port));
     if (selection.kind === "measure") {
       const verdict = await measureVerdict(
         db,
         port,
         selection.partitionId,
         primary.model,
-        runtime
+        runtime,
+        sizer
       );
+      await sizer?.save();
       msPerChunk ??= verdict.msPerChunk;
       measured.set(selection.partitionId, verdict);
       continue;
@@ -518,7 +566,7 @@ export async function resolveRuntimePartition(
           reason: "the one-time partition migration did not complete; retry",
           msPerChunk,
         }
-      : await rekeyLegacy(db, port, primary, runtime);
+      : await rekeyLegacy(db, port, primary, runtime, sizer);
     rekeyed = true;
     if (legacy.kind === "blocked")
       return {

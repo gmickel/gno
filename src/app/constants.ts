@@ -253,6 +253,13 @@ export function getConfigPath(dirs: ResolvedDirs = resolveDirs()): string {
 }
 
 /**
+ * Get path to this machine's measured embedding rates.
+ */
+export function getEmbedRatesPath(dirs: ResolvedDirs = resolveDirs()): string {
+  return join(dirs.cache, "embed-rates.json");
+}
+
+/**
  * Get path to models cache directory.
  */
 export function getModelsCachePath(dirs: ResolvedDirs = resolveDirs()): string {

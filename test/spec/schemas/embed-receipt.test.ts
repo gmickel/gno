@@ -51,6 +51,26 @@ describe("embed-receipt schema", () => {
     );
   });
 
+  test("carries backend, speed and estimate of a measured run", () => {
+    const json = receipt({
+      ...BASE,
+      embedded: 8,
+      remaining: 12,
+      speed: {
+        backend: "CPU",
+        chunksPerSecond: 0.4812,
+        estimatedSeconds: 24.9,
+      },
+    });
+    expect(json).toMatchObject({
+      backend: "CPU",
+      chunksPerSecond: 0.48,
+      estimatedSeconds: 25,
+    });
+    expect(json).not.toHaveProperty("speed");
+    expect(assertValid(json, schema)).toBe(true);
+  });
+
   test("accepts a completed run", () => {
     const json = receipt({ ...BASE, embedded: 20, remaining: 0 });
     expect(json).not.toHaveProperty("stopped");
