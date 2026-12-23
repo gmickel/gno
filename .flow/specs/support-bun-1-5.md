@@ -28,24 +28,32 @@ Make Bun 1.5 a tested runtime for GNO, so people who already run it get the same
 
 ## Decision Context
 
-**Results on Bun 1.5.0 with GNO 2.23.0 (measured)**
+**Results on Bun 1.5.0 (measured)**
 
-| Check | Result |
-| --- | --- |
-| Full suite, Linux x64 | 6,714 pass, 1 fails |
-| Full suite, macOS arm64 | 6,709 pass, 2 fail, one of them also on 1.4.2 |
-| Watcher tests, discovery benchmark and live watcher smoke in the weekly CI run of 21 Dec 2026 | pass on Linux, macOS and Windows |
-| Full suite, Windows | not run |
-| 87 searches (keyword, semantic, hybrid) | same documents, order and scores as on 1.4.2 |
-| One index used alternately on 1.4.2 and 1.5, created on either, with changed files in between | same results on both, no migration, nothing embedded twice (Linux; macOS and Windows not tried) |
+| Check | Before this change | With this change |
+| --- | --- | --- |
+| Full suite, Linux x64 | 1 test fails | same result as on 1.4.2, 6,792 pass |
+| Full suite, macOS arm64 | 1 test fails only on 1.5 | passes in CI |
+| Full suite, Windows x64 | not run | passes in CI |
+| Watcher tests and live watcher smoke, three systems | pass | pass |
+| 87 searches (keyword, semantic, hybrid) | same documents, order and scores as on 1.4.2 | not repeated |
+| Installed npm package, one index used alternately on both versions, created on either | not run | same results, no migration, nothing embedded twice on Linux, macOS and Windows |
 
-**The failing test.** `test/eval/agentic/agent-model-lock.test.ts` does not await `.rejects`. On 1.4 the test paused at that line until the promise settled. On 1.5 it carries on, so its temporary files are removed before the check reads them. The assertion itself still works: a wrong expectation fails on both versions.
+**The failing test.** `test/eval/agentic/agent-model-lock.test.ts` did not await `.rejects`. On 1.4 the test paused at that line until the promise settled. On 1.5 it carries on, so its temporary files were removed before the check read them. The assertion itself still worked: a wrong expectation fails on both versions.
 
-The suite has 112 such assertions, and 59 in 18 files are not awaited. Only one fails today, but the others can break the same way when cleanup follows them. `jest/valid-expect` and `vitest/valid-expect` in oxlint do not report the two files tried, so the suite on 1.5 is the safeguard, and no custom lint rule is added.
+The suite had 112 such assertions, and 59 in 18 files were not awaited. Only one failed, but the others could break the same way when cleanup follows them. `jest/valid-expect` and `vitest/valid-expect` in oxlint do not report the two files tried, so the suite on 1.5 is the safeguard, and no custom lint rule is added.
+
+**An import cycle that only CI showed.** `src/mcp/tools/index.ts` and the tool modules import each other. `ask.ts`, `memory-shared.ts` and `request-status.ts` could not be loaded first, on either version. The suite hid that on 1.4 and failed on Linux CI on 1.5, with the same file order. GNO itself always loads `index.ts` first, so users were not affected. The three schemas now live in `input-schemas.ts`, outside the cycle, and a test loads every tool module in its own process. Moving `runTool` out of `index.ts` would remove the whole cycle, but touches about 30 files for no further effect.
+
+**Package scripts hide the runtime.** Inside `bun run`, `bun` is the pinned version from `node_modules/.bin`. A CI job that selects 1.5 and then calls a package script tests 1.4.2. The jobs call the scripts directly, and a test in `test/scripts/ci.test.ts` checks that.
 
 **Pinned on pull requests, latest every week.** A pull request must not turn red because Bun published a release overnight. The weekly run finds that instead, as the watcher jobs do now.
 
-**Risk.** Bun 1.5 replaced its Windows foundation, which makes the Windows suite the most likely source of real defects.
+**Windows.** Bun 1.5 replaced its Windows foundation, so this was the likeliest source of real defects. None turned up. Pull requests test Windows on 1.4.2 only, and the weekly run covers the latest Bun.
+
+**No release.** No defect needed a fix in GNO's behaviour. The moved schemas ship with the next release and leave the MCP tool list identical.
+
+**gno.sh.** Its install page says Bun 1.4.1 or newer, which stays true, so it does not change.
 
 ## Open Questions
 
