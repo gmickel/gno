@@ -559,6 +559,23 @@ test("a second configuration of the same model file keeps its partition", async 
   ).toBe(false);
 });
 
+test("a configuration last seen with another model file keeps its partition after a rollback", async () => {
+  const f = await fixture();
+  const narrow = port("runtime-a");
+  expect((await f.embed(narrow.embedPort)).ok).toBe(true);
+  // That configuration ran once more while another model file was in place.
+  const other = port("runtime-a", 0, 512, "weights-v2");
+  await resolveVectorSearchIdentity(other.embedPort, f.index);
+  keepRecordAs(f.db, "process-with-another-context-size");
+  // The first file is back, and this configuration embeds with it.
+  const wider = port("runtime-a", 0, 1024);
+  expect((await f.embed(wider.embedPort, true)).ok).toBe(true);
+  expect(offered(f.db)).toEqual([]);
+  expect(
+    (await dropVectorPartition(f.db, partitionOf(narrow.embedPort))).ok
+  ).toBe(false);
+});
+
 /** Pre-fn-184 partitions were keyed on weights plus runtime. */
 async function legacyPartition(
   f: Awaited<ReturnType<typeof fixture>>,

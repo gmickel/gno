@@ -227,9 +227,10 @@ function hasPartitionTable(db: Database): boolean {
 /**
  * Whether the partition this runtime reads has replaced an active `p`: it was
  * activated later under another model file or input format, and no recorded
- * caller combines `p` with the current model file. A record that names another
- * file is no reader, because workers check the file on every request. Forks and
- * partitions awaiting their re-key are never replaced.
+ * caller would read `p` with the current model file. The file a record names
+ * may be outdated, but every caller loads the current one, because workers
+ * check the file on every request. Forks and partitions awaiting their re-key
+ * are never replaced.
  */
 function replaced(
   db: Database,
@@ -245,7 +246,9 @@ function replaced(
     p.activated_epoch! >= current.activated_epoch!
   )
     return false;
-  const weights = recordedRuntimeCaller(db, p.model)?.identity.modelFingerprint;
+  const caller = recordedRuntimeCaller(db, p.model);
+  if (!caller) return false;
+  const { modelFingerprint } = caller.identity;
   return !db
     .query<{ identity: string }, []>(
       "SELECT identity FROM vector_runtime_callers"
@@ -254,9 +257,10 @@ function replaced(
     .map((row) => JSON.parse(row.identity) as VectorVariantIdentity)
     .some(
       (reader) =>
-        reader.modelFingerprint === weights &&
+        reader.model === p.model &&
         reader.dimensions === p.dimensions &&
-        vectorVariantFingerprint(reader) === p.base_fingerprint
+        vectorVariantFingerprint({ ...reader, modelFingerprint }) ===
+          p.base_fingerprint
     );
 }
 

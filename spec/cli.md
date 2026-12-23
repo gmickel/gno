@@ -3426,8 +3426,8 @@ gno vec drop <partition> [--json] [--lock-wait <duration>] [--no-wait]
 (`vectorPartitions[].id`). Only partitions with `droppable: true` are accepted:
 shadow partitions this runtime does not read, and replaced active partitions. An
 active partition is replaced when the partition this runtime reads was activated
-later under another model file or input format, and no recorded caller uses the
-old partition with the current model file. Every other active partition is
+later under another model file or input format, and no recorded caller would read
+the old partition with the current model file. Every other active partition is
 refused, legacy and separate runtime partitions included. JSON output is
 `{"dropped": <vectorPartitions item>}`.
 
