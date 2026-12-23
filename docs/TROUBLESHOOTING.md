@@ -1095,6 +1095,50 @@ Explicit `file:` and absolute model paths are validated too, but GNO never
 deletes user-owned model files. Replace the file with a real `.gguf` export if
 the error names a user path.
 
+### Embedding Is Slow Or Times Out
+
+`gno embed` shows the backend, the speed and the estimated time while it runs,
+and `gno doctor` reports the last measured speed and how long the pending chunks
+will take.
+
+```bash
+gno doctor                      # speed, time to clear the backlog, faster backend
+gno embed --max-seconds 300     # embed in slices; run it again to continue
+```
+
+On a machine with an integrated GPU, compare it once with the CPU. `gno doctor`
+then says which one is faster:
+
+```bash
+GNO_LLAMA_GPU=false gno embed --max-chunks 32
+gno doctor
+```
+
+"Inference deadline exceeded" on a slow machine should no longer need a longer
+`models.inferenceTimeout`: GNO sizes its batches from the measured speed and
+retries a batch that timed out in smaller ones. If embedding stops because
+single chunks time out, the machine is overloaded or needs a higher
+`inferenceTimeout`.
+
+### Search Results Are Poor After A Damaged Download
+
+A model file with the right size but damaged content loads normally and returns
+wrong vectors. Check the files on disk:
+
+```bash
+gno models verify
+```
+
+For a damaged embedding model, download it again and re-embed. Once
+that finishes, searches use the new vectors. The old ones stay in the index and
+take up disk space: `gno vec drop` refuses their partition, because it still
+counts as active.
+
+```bash
+gno models pull --embed --force
+gno embed --new-partition
+```
+
 ### Large Document Or Native Embedding Failure
 
 GNO chunks large documents before embedding and clamps oversized direct

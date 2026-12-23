@@ -73,9 +73,25 @@
     "incomplete": {
       "const": true,
       "description": "The run ended early because the embedding runtime changed. Absent otherwise."
+    },
+    "backend": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Backend that ran a local model in this run, such as `CUDA`, `Metal`, `Vulkan` or `CPU`. Absent for HTTP endpoints and for runs that measured nothing."
+    },
+    "chunksPerSecond": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Measured embedding speed of this run, without model load and queueing."
+    },
+    "estimatedSeconds": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Time to embed `remaining` at `chunksPerSecond`."
     }
   },
   "dependencies": {
+    "backend": ["chunksPerSecond", "estimatedSeconds", "remaining"],
     "stopped": ["remaining"],
     "incomplete": ["remaining"]
   },

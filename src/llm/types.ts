@@ -22,6 +22,11 @@ export interface InferenceOptions {
   signal?: AbortSignal;
   /** Absolute Unix epoch milliseconds; includes admission, queue and model load. */
   deadlineAt?: number;
+  /**
+   * Called after a successful native evaluation with its duration in
+   * milliseconds, excluding queueing and model load.
+   */
+  onExecuted?: (ms: number) => void;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -43,6 +48,11 @@ export interface ModelCacheEntry {
   size: number;
   checksum: string;
   cachedAt: string;
+  /**
+   * Result of the last comparison with the hash Hugging Face publishes;
+   * `unverified` when none could be read. Absent when never compared.
+   */
+  verification?: "verified" | "unverified" | "damaged";
 }
 
 export interface ModelStatus {
@@ -99,10 +109,17 @@ export interface EmbeddingIdentity {
   runtimeFingerprint: string;
   /** Readable provenance such as "CUDA, Bun 1.4.2". */
   runtimeLabel?: string;
+  /** The GPU has no memory of its own (integrated graphics; never set for Metal). */
+  sharedGpuMemory?: boolean;
 }
 
 export interface EmbeddingPort {
   readonly modelUri: string;
+  /**
+   * Execution limit of one `embedBatch` call on a local model. Batches are
+   * sized to stay below it; absent for HTTP endpoints, which are not resized.
+   */
+  readonly batchTimeoutMs?: number;
   /** Initialize the embedding context (loads model). Call before dimensions(). */
   init(options?: InferenceOptions): Promise<LlmResult<void>>;
   embed(text: string, options?: InferenceOptions): Promise<LlmResult<number[]>>;

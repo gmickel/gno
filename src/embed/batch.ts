@@ -64,21 +64,27 @@ export interface EmbedRecoveryOptions {
    * runs charge these against `--max-chunks`.
    */
   onSubmit?: (texts: number) => void;
+  /** Called with the evaluation time of each provider request that reports one. */
+  onExecuted?: (ms: number) => void;
 }
 
 /** Report each provider request to `onSubmit` before it is sent. */
 function meteredPort(
   embedPort: EmbeddingPort,
-  onSubmit: ((texts: number) => void) | undefined
+  { onSubmit, onExecuted }: EmbedRecoveryOptions
 ): Pick<EmbeddingPort, "embed" | "embedBatch"> {
   return {
     embed: (text) => {
       onSubmit?.(1);
-      return embedPort.embed(text);
+      return onExecuted
+        ? embedPort.embed(text, { onExecuted })
+        : embedPort.embed(text);
     },
     embedBatch: (texts) => {
       onSubmit?.(texts.length);
-      return embedPort.embedBatch(texts);
+      return onExecuted
+        ? embedPort.embedBatch(texts, { onExecuted })
+        : embedPort.embedBatch(texts);
     },
   };
 }
@@ -136,7 +142,7 @@ export async function embedTextsWithRecovery(
     };
   }
 
-  const provider = meteredPort(embedPort, options.onSubmit);
+  const provider = meteredPort(embedPort, options);
   const profile = getEmbeddingCompatibilityProfile(embedPort.modelUri);
   // A background page gets one provider attempt. Recovery remains durable for
   // the next pass instead of expanding the current native scheduling turn.

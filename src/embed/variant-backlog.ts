@@ -18,6 +18,7 @@ import {
 } from "../store/vector/garbage";
 import { getVectorStatsDatabase } from "../store/vector/stats";
 import { embedTextsWithRecovery } from "./batch";
+import { embedTextsSized } from "./batch-sizing";
 import {
   compareOwnerCursor,
   isOwnerCursor,
@@ -71,6 +72,12 @@ export async function embedVariantBacklog(
     : (deps.batchSize ?? DEFAULT_FOREGROUND_BATCH_SIZE);
   if (!Number.isSafeInteger(batchSize) || batchSize < 1)
     return err("INVALID_INPUT", "Invalid embedding batch size");
+  const sizer = deps.sizer;
+  // A page that needed no inference says nothing about the machine: rebinding
+  // stored vectors keeps full pages, also where batches are small.
+  let lastPageEmbedded = true;
+  const nextPageSize = (): number =>
+    sizer && lastPageEmbedded ? sizer.size(batchSize) : batchSize;
   const total = { embedded: 0, errors: 0, contentionErrors: 0 };
   const limits = deps.limits;
   const startedAt = performance.now();
@@ -80,8 +87,10 @@ export async function embedVariantBacklog(
   // batch boundaries.
   let attempted = limits?.spent ?? 0;
   let pagesStarted = 0;
+  let submitted = 0;
   const onSubmit = (texts: number): void => {
     attempted += texts;
+    submitted += texts;
   };
   let identityLost = false;
   // Bounded runs resume after the previous slice and wrap to the start, so a
@@ -187,6 +196,7 @@ export async function embedVariantBacklog(
         identityStillCurrent,
         force: deps.force,
         onSubmit,
+        sizer,
       });
       total.embedded += retryResult.embedded;
       total.errors += retryResult.errors + retryResult.retryOwners.length;
@@ -361,7 +371,7 @@ export async function embedVariantBacklog(
         inFlightHashes?: ReadonlySet<string>
       ): PreparedPage | null => {
         assertInferenceActive();
-        const pending = variantBacklogPage(deps, store, batchSize, after);
+        const pending = variantBacklogPage(deps, store, nextPageSize(), after);
         if (!pending.length) return null;
         const last = pending.at(-1)!;
         const endCursor: OwnerCursor = {
@@ -375,6 +385,7 @@ export async function embedVariantBacklog(
           force: deps.force,
           inFlightHashes,
         });
+        lastPageEmbedded = prepared.inputs.size > 0;
         return {
           owners: pending,
           prepared,
@@ -420,9 +431,10 @@ export async function embedVariantBacklog(
         while (currentPage) {
           const keys = [...currentPage.prepared.inputs.keys()];
           const activeHashes = new Set(keys);
-          const inferencePromise = embedTextsWithRecovery(
+          const inferencePromise = embedTextsSized(
             deps.embedPort,
             [...currentPage.prepared.inputs.values()],
+            sizer,
             { onSubmit }
           );
 
@@ -485,9 +497,10 @@ export async function embedVariantBacklog(
           while (currentPage) {
             const nextKeys = [...currentPage.prepared.inputs.keys()];
             const nextActiveHashes = new Set(nextKeys);
-            const nextInference = embedTextsWithRecovery(
+            const nextInference = embedTextsSized(
               deps.embedPort,
               [...currentPage.prepared.inputs.values()],
+              sizer,
               { onSubmit }
             );
             // Yield one microtask so the IPC frame is flushed before the
@@ -511,10 +524,19 @@ export async function embedVariantBacklog(
               total.errors += prevOutcome.errors;
               total.contentionErrors += prevOutcome.contentionErrors;
               deferredRetries = prevOutcome.retryOwners;
-              if (!deferredRetries.length) {
-                deps.onProgress?.(total.embedded, total.errors);
+              // The running request timed out and its model is reloading, so
+              // nothing was written: commit once the identity is back.
+              const discarded =
+                !identityHolds() &&
+                !prevOutcome.embedded &&
+                !prevOutcome.errors &&
+                !prevOutcome.contentionErrors &&
+                !deferredRetries.length;
+              if (!discarded) {
+                if (!deferredRetries.length)
+                  deps.onProgress?.(total.embedded, total.errors);
+                pendingCommit = null;
               }
-              pendingCommit = null;
             }
 
             // 2. Prefetch & prepare page k+2 while worker still runs page k+1.
@@ -531,15 +553,35 @@ export async function embedVariantBacklog(
               });
             }
 
-            if (!identityHolds()) {
-              total.errors += currentPage.owners.length;
-              deps.onProgress?.(total.embedded, total.errors);
+            const failedPage = identityHolds() ? null : currentPage;
+            if (failedPage) {
+              total.errors += failedPage.owners.length;
               if (!(await identityCurrent())) {
+                total.errors += pendingCommit?.ownersCount ?? 0;
+                deps.onProgress?.(total.embedded, total.errors);
                 identityLost = true;
                 currentPage = null;
                 break;
               }
-              after = currentPage.endCursor;
+              deps.onProgress?.(total.embedded, total.errors);
+            }
+
+            // The model may have reloaded: the previous page is still good.
+            if (pendingCommit) {
+              await handleForegroundOutcome(
+                pendingCommit.ownersCount,
+                await commitVariantBatch({
+                  store,
+                  owners: pendingCommit.prepared.owners,
+                  reusable: pendingCommit.prepared.reusable,
+                  vectors: pendingCommit.vectors,
+                  identityStillCurrent,
+                })
+              );
+              pendingCommit = null;
+            }
+            if (failedPage) {
+              after = failedPage.endCursor;
               currentPage = fetchPreparedPage();
               break;
             }
@@ -598,7 +640,7 @@ export async function embedVariantBacklog(
           break;
         }
         assertInferenceActive();
-        let pending = variantBacklogPage(deps, store, batchSize, after);
+        let pending = variantBacklogPage(deps, store, nextPageSize(), after);
         // After wrapping, stop where this run started.
         if (wrapped && resumeFrom)
           pending = pending.filter(
@@ -641,7 +683,9 @@ export async function embedVariantBacklog(
             force: deps.force,
             acquireWriteTurn: deps.acquireWriteTurn,
             onSubmit,
+            sizer,
           });
+        submitted = 0;
         let result = background
           ? await withInferencePage(embedPage)
           : await embedPage();
@@ -659,6 +703,7 @@ export async function embedVariantBacklog(
           continue;
         }
         if (result.deferred) return ok({ ...total, deferred: true });
+        lastPageEmbedded = submitted > 0;
         // The identity dropped during inference: the batch discarded its
         // results. Its owners stay pending and count as this run's failures
         // (the port is reloaded at the top of the loop).
@@ -687,6 +732,7 @@ export async function embedVariantBacklog(
             identityStillCurrent,
             force: deps.force,
             onSubmit,
+            sizer,
           });
           total.embedded += result.embedded;
           total.errors += result.errors + result.retryOwners.length;
@@ -724,6 +770,8 @@ export async function embedVariantBacklog(
       "QUERY_FAILED",
       cause instanceof Error ? cause.message : String(cause)
     );
+  } finally {
+    await sizer?.save();
   }
 
   async function settlePass(): Promise<StoreResult<EmbedBacklogResult>> {

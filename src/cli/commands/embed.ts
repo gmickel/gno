@@ -30,6 +30,11 @@ import { embedBacklog, prepareEmbeddingBacklog } from "../../embed/backlog";
 import { meterEmbeddingPort } from "../../embed/batch";
 import { getEmbeddingFingerprint } from "../../embed/fingerprint";
 import {
+  formatEmbedProgress,
+  sharedGpuSuggestion,
+} from "../../embed/rate-report";
+import { readEmbedRates } from "../../embed/rate-store";
+import {
   compareChunkCursor,
   isChunkCursor,
   readResumeCursor,
@@ -132,6 +137,12 @@ export type EmbedResult = (
       incomplete?: boolean;
       /** Automatic vector GC failed; the run's embeddings are unaffected. */
       vectorGcError?: string;
+      /** Measured speed of a local model in this run and what is left at it. */
+      speed?: {
+        backend: string;
+        chunksPerSecond: number;
+        estimatedSeconds: number;
+      };
     }
   | { success: false; error: string; contention?: WriteLeaseContention }
 ) & {
@@ -850,18 +861,38 @@ export async function embed(options: EmbedOptions = {}): Promise<EmbedResult> {
               searchAvailable: prepared.value.variantStore.searchAvailable,
               errorSamples: [],
             };
+          const { sizer } = prepared.value;
+          const sharedGpu = embedPort.getIdentity?.()?.sharedGpuMemory === true;
+          const knownRates = sharedGpu ? await readEmbedRates(modelUri) : [];
+          let compareBackends = sharedGpu;
+          let suggestion: string | undefined;
+          let lineLength = 0;
           const processed = await embedBacklog({
             ...prepared.value,
             limits: runLimits && {
               ...runLimits,
               pendingAtStart: totalToEmbed,
             },
-            onProgress: !options.json
-              ? (embedded, errors) =>
-                  process.stderr.write(
-                    `\rEmbedded ${embedded}/${totalToEmbed} owners; ${errors} errors`
-                  )
-              : undefined,
+            onProgress: (embedded, errors) => {
+              const chunksPerSecond = sizer?.chunksPerSecond;
+              if (compareBackends && chunksPerSecond) {
+                compareBackends = false;
+                suggestion = sharedGpuSuggestion(knownRates, chunksPerSecond);
+                // Shown at once: at this speed the run can take hours.
+                if (suggestion && !options.json)
+                  process.stderr.write(`\rHint: ${suggestion}\n`);
+              }
+              if (options.json) return;
+              const line = formatEmbedProgress({
+                embedded,
+                errors,
+                total: totalToEmbed,
+                backend: sizer?.backend,
+                chunksPerSecond,
+              });
+              process.stderr.write(`\r${line.padEnd(lineLength)}`);
+              lineLength = line.length;
+            },
           });
           if (!options.json) process.stderr.write("\n");
           if (!processed.ok)
@@ -889,9 +920,21 @@ export async function embed(options: EmbedOptions = {}): Promise<EmbedResult> {
               ...prepared.value,
               force: false,
             });
+          const measured = sizer?.measured;
           return {
             success: true,
             ...processed.value,
+            ...(suggestion && options.json ? { suggestion } : {}),
+            ...(sizer && measured
+              ? {
+                  speed: {
+                    backend: sizer.backend,
+                    chunksPerSecond: (measured.chunks / measured.ms) * 1000,
+                    estimatedSeconds:
+                      (remaining * measured.ms) / measured.chunks / 1000,
+                  },
+                }
+              : {}),
             contentionErrors: processed.value.contentionErrors ?? 0,
             duration: (performance.now() - startedAt) / 1000,
             model: modelUri,
@@ -1230,6 +1273,13 @@ export function formatEmbed(
         stopped: result.stopped,
         incomplete: result.incomplete || undefined,
         vectorGcError: result.vectorGcError,
+        ...(result.speed
+          ? {
+              backend: result.speed.backend,
+              chunksPerSecond: Number(result.speed.chunksPerSecond.toFixed(2)),
+              estimatedSeconds: Math.ceil(result.speed.estimatedSeconds),
+            }
+          : {}),
       },
       null,
       2

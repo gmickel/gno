@@ -164,6 +164,31 @@ export function corruptedError(uri: string, cause?: unknown): LlmError {
   });
 }
 
+export function damagedDownloadError(
+  uri: string,
+  expected: string,
+  actual: string
+): LlmError {
+  return llmError("MODEL_CORRUPTED", {
+    message:
+      `Downloaded model is damaged: ${uri} has SHA-256 ${actual}, ` +
+      `Hugging Face publishes ${expected}. Both downloads were deleted.`,
+    modelUri: uri,
+    retryable: true,
+    suggestion:
+      "Check the network connection, any proxy and the disk, then pull again",
+  });
+}
+
+export function unverifiedReplacementError(uri: string): LlmError {
+  return llmError("MODEL_DOWNLOAD_FAILED", {
+    message: `Kept the verified copy of ${uri}: the new download could not be verified because no published SHA-256 was available`,
+    modelUri: uri,
+    retryable: true,
+    suggestion: "Pull again when Hugging Face is reachable",
+  });
+}
+
 export function invalidModelFileError(
   uri: string,
   path: string,

@@ -113,6 +113,7 @@ export const EmbeddingIdentitySchema = z.strictObject({
   modelFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
   runtimeFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
   runtimeLabel: z.string().min(1),
+  sharedGpuMemory: z.literal(true).optional(),
 });
 const metadata = z.strictObject({
   dimensions: id.optional(),

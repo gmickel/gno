@@ -77,6 +77,9 @@ export class NativeWorkerClient {
   get currentGeneration(): number {
     return this.generation;
   }
+  get inferenceTimeout(): number {
+    return this.options.inferenceTimeout;
+  }
 
   /** Last child-reported snapshot; reading it sends no IPC and cannot extend idle. */
   getLifecycleStats(): ModelLifecycleStats {
@@ -206,6 +209,8 @@ export class NativeWorkerClient {
     return settlement.completion.then((result) => {
       if (!result.ok && result.error.code === "TIMEOUT")
         recordInferenceTimeout();
+      if (result.ok && settlement.executionMs !== undefined)
+        options?.onExecuted?.(settlement.executionMs);
       return wireResult(result);
     });
   }

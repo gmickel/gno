@@ -1,0 +1,54 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "gno://schemas/models-verify@1.0",
+  "title": "GNO Models Verify Report",
+  "description": "Report emitted by `gno models verify --json`: every downloaded Hugging Face model, hashed again and compared with the SHA-256 Hugging Face publishes. The command exits 2 when `damaged` is above 0.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["models", "damaged", "unverified", "offline"],
+  "properties": {
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["uri", "type", "path", "status"],
+        "properties": {
+          "uri": { "type": "string", "minLength": 1 },
+          "type": { "enum": ["embed", "rerank", "expand", "gen"] },
+          "path": { "type": "string", "minLength": 1 },
+          "status": {
+            "enum": [
+              "verified",
+              "outdated",
+              "damaged",
+              "unverified",
+              "missing"
+            ],
+            "description": "`outdated`: unchanged since its verified download, while Hugging Face now publishes a different file. `unverified`: no published hash could be read. `missing`: the file is gone and is downloaded again when needed."
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Hash of the cached file; for a split model, of the first damaged part or over the part hashes. Absent when the file is missing or unreadable."
+          },
+          "expected": {
+            "type": "string",
+            "description": "Hash a damaged file should have, when known."
+          },
+          "repair": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string" },
+            "description": "Steps that repair a damaged model, in order."
+          }
+        }
+      }
+    },
+    "damaged": { "type": "integer", "minimum": 0 },
+    "unverified": { "type": "integer", "minimum": 0 },
+    "offline": {
+      "type": "boolean",
+      "description": "True when offline mode prevented the request for published hashes; models verified earlier are then compared with the hash recorded at that time."
+    }
+  }
+}

@@ -3,7 +3,7 @@ import type { VectorOwnerInput } from "../store/vector/types";
 import type { VectorVariantStore } from "../store/vector/variants";
 
 import { err, ok } from "../store/types";
-import { embedTextsWithRecovery } from "./batch";
+import { type EmbedBatchSizer, embedTextsSized } from "./batch-sizing";
 import {
   type AcquireWriteTurn,
   chunkRetryKey,
@@ -240,6 +240,8 @@ export async function embedVariantBatch(params: {
   acquireWriteTurn?: AcquireWriteTurn;
   /** Called with the text count of each provider request (see `embedTextsWithRecovery`). */
   onSubmit?: (texts: number) => void;
+  /** Splits the batch into requests this machine finishes in time. */
+  sizer?: EmbedBatchSizer;
 }): Promise<VariantBatchOutcome> {
   const { store, embedPort, identityStillCurrent } = params;
   const empty: VariantBatchOutcome = {
@@ -255,12 +257,11 @@ export async function embedVariantBatch(params: {
     force: params.force,
   });
   const keys = [...prepared.inputs.keys()];
-  const result = await embedTextsWithRecovery(
+  const result = await embedTextsSized(
     embedPort,
     [...prepared.inputs.values()],
-    {
-      onSubmit: params.onSubmit,
-    }
+    params.sizer,
+    { onSubmit: params.onSubmit }
   );
   if (!identityStillCurrent()) return empty;
   const vectors = new Map<string, Float32Array>();

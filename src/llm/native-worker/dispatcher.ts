@@ -22,6 +22,21 @@ import { checkEvaluation } from "./evaluation";
 import { splitEmbeddingRequest } from "./protocol";
 import { wireError } from "./runtime-config";
 
+type Llama = Awaited<ReturnType<ModelManager["getLlama"]>>;
+
+/**
+ * An integrated GPU can be slower than the CPU it shares memory with. Metal is
+ * excluded: its unified memory says nothing about its speed. Advisory only.
+ */
+async function usesSharedGpuMemory(llama: Llama): Promise<boolean> {
+  if (!llama.gpu || llama.gpu === "metal") return false;
+  try {
+    return (await llama.getVramState()).unifiedSize > 0;
+  } catch {
+    return false;
+  }
+}
+
 type Port = NodeLlamaCppEmbedding | NodeLlamaCppGeneration | NodeLlamaCppRerank;
 
 /** Imported only by the native child. No discovery, downloads or parent state. */
@@ -186,6 +201,9 @@ export class NativeDispatcher {
                   cpuMathCores: llama.cpuMathCores,
                 }),
                 runtimeLabel: runtimeLabel(llama.gpu),
+                ...((await usesSharedGpuMemory(llama))
+                  ? { sharedGpuMemory: true as const }
+                  : {}),
               },
             },
           };

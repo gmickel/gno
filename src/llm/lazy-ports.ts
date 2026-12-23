@@ -66,9 +66,12 @@ export function lazyEmbeddingPort(
       const port = await owner.get();
       return port.ok ? port.value.embed(text) : port;
     },
-    async embedBatch(texts) {
+    async embedBatch(texts, options) {
       const port = await owner.get();
-      return port.ok ? port.value.embedBatch(texts) : port;
+      return port.ok ? port.value.embedBatch(texts, options) : port;
+    },
+    get batchTimeoutMs() {
+      return owner.peek()?.batchTimeoutMs;
     },
     dimensions() {
       const port = owner.peek();

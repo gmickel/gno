@@ -107,6 +107,7 @@ equivalent files fail closed as ambiguous.
 | context rm         | no     | no      | no    | no   | no    | terminal |
 | models list        | yes    | no      | no    | yes  | no    | terminal |
 | models pull        | no     | no      | no    | no   | no    | terminal |
+| models verify      | yes    | no      | no    | no   | no    | terminal |
 | models clear       | no     | no      | no    | no   | no    | terminal |
 | models path        | yes    | no      | no    | no   | no    | terminal |
 | publish export     | yes    | no      | no    | no   | no    | terminal |
@@ -1211,6 +1212,31 @@ Schema: [`embed-receipt@1.0`](./output-schemas/embed-receipt.schema.json)
 appears when the run ended early because the embedding runtime changed.
 `suggestion` and `syncError` appear when relevant.
 
+A run that embedded with a local model adds `backend` (for example `CUDA`,
+`Metal`, `Vulkan` or `CPU`), `chunksPerSecond` (measured over the run, without
+model load and queueing) and `estimatedSeconds` (time to embed `remaining` at
+that speed). They are absent for HTTP endpoints.
+
+**Batch size and progress (local models):**
+
+- The first batch on a machine and runtime that were never measured holds 4
+  chunks. Later batches are sized from the measured time per chunk so that one
+  takes at most 10 seconds (5 seconds in background embedding) and never more
+  than a third of `models.inferenceTimeout`, up to `--batch-size`. The slowest
+  of the last four batches decides.
+- A batch that reaches `models.inferenceTimeout` is retried in batches of at
+  most a quarter of its size. A single chunk that times out stays pending;
+  three of them in a row end the pass with an error.
+- The rate is stored per machine, model and runtime in `embed-rates.json` in
+  the cache directory. The runtime compatibility check uses the same sizing.
+- Requests to HTTP endpoints keep the fixed `--batch-size`.
+- Without `--json`, stderr shows a line that refreshes after each batch:
+  embedded and total chunks, backend, chunks per second, chunks left and the
+  estimated time. On a GPU that shares the system memory (not Apple silicon)
+  and embeds fewer than 2 chunks per second, one hint suggests comparing with
+  `GNO_LLAMA_GPU=false`, unless the CPU was measured on this machine before.
+  With `--json` the hint is `suggestion`. GNO never switches the backend.
+
 **Exit Codes:**
 
 - 0: Success, including a run stopped by `--max-chunks` or `--max-seconds`
@@ -1543,7 +1569,7 @@ never confirms; without confirmation embed exits 2 and writes nothing.
 | ------------------------ | -------- | ------- | ---------------------------------------------------------------------------- |
 | `--force`                | boolean  | false   | Re-embed all chunks (ignore existing vectors)                                |
 | `--model`                | string   | config  | Override embedding model URI                                                 |
-| `--batch-size`           | integer  | 64      | Chunks per batch (foreground default; background capped at 32)               |
+| `--batch-size`           | integer  | 64      | Most chunks per batch (background capped at 32); slow machines use fewer     |
 | `--dry-run`              | boolean  | false   | Show what would be embedded without doing it                                 |
 | `--max-chunks <n>`       | integer  | -       | Stop after the batch that reaches this many chunks (see Bounded runs above)  |
 | `--max-seconds <n>`      | integer  | -       | Stop after the batch that reaches this many seconds (see Bounded runs above) |
@@ -3112,7 +3138,17 @@ gno models pull [--all|--embed|--rerank|--gen] [--force]
 
 **Behavior:**
 
-- Skips models that are already cached (checksum match) unless `--force` is used
+- Skips models that are already cached unless `--force` is used
+- Compares every Hugging Face download, automatic ones included, with the
+  SHA-256 Hugging Face publishes for the file. A file that differs is deleted
+  and downloaded once more; a second mismatch fails with both hashes
+- `--force` replaces the cached file only after the new one was checked, so it
+  needs disk space for both. A download that cannot be verified never replaces
+  a verified file
+- When no published hash can be read, keeps the model, records it as
+  unverified and says so on stderr
+- Offline mode (`--offline`, `HF_HUB_OFFLINE`, `GNO_OFFLINE`) makes no request:
+  a model that needs a download fails
 - Skips HTTP(S) rerank endpoints as external services; they are called directly
   and are never downloaded or cached, including with `--force`
 - Default (no flags): pulls all models
@@ -3121,6 +3157,60 @@ gno models pull [--all|--embed|--rerank|--gen] [--force]
 
 - 0: Success
 - 2: Download failure
+
+---
+
+### gno models verify
+
+Hash the downloaded models again and compare them with the SHA-256 hashes
+Hugging Face publishes.
+
+**Synopsis:**
+
+```bash
+gno models verify [--json]
+```
+
+**Behavior:**
+
+- Checks every downloaded Hugging Face model in the cache, including models
+  downloaded by versions that did not verify. `file:` models and HTTP endpoints
+  are not checked. Records the result for `gno doctor`; changes no model file
+- Status per model: `verified`; `outdated` (unchanged since its verified
+  download, but Hugging Face now publishes a different file); `damaged`;
+  `unverified` (no published hash could be read); `missing` (downloaded again
+  when needed)
+- A damaged model lists its repair steps: download it again and, for an
+  embedding model, `gno embed --new-partition`, because vectors from the
+  damaged file cannot be reused
+- Offline mode makes no request and compares models verified earlier with the
+  hash recorded at that time
+
+**Output (JSON):** [`models-verify@1.0`](./output-schemas/models-verify.schema.json)
+
+```json
+{
+  "models": [
+    {
+      "uri": "hf:org/repo/model.gguf",
+      "type": "embed",
+      "path": "/home/user/.cache/gno/models/hf_org_model.gguf",
+      "status": "damaged",
+      "sha256": "9f2c...",
+      "expected": "0650...",
+      "repair": ["gno models pull --embed --force", "gno embed --new-partition"]
+    }
+  ],
+  "damaged": 1,
+  "unverified": 0,
+  "offline": false
+}
+```
+
+**Exit Codes:**
+
+- 0: No damaged model
+- 2: At least one damaged model (the report is still printed)
 
 ---
 
@@ -3565,6 +3655,21 @@ that partition with its current chunk count and there are no legacy vectors;
 legacy `content_vectors` groups are read only before any partition activates.
 Stale, legacy, and mixed groups are warnings;
 recover with `gno embed`, or `gno embed --force` if vectors still look stale.
+
+The `embedding-rate` check reports the backend, the last embedding speed
+measured on this machine for the runtime in use, and the time to embed the
+pending chunks at that speed. It is `info` when this machine was never
+measured, and `warn` when the backlog needs more than an hour or when another
+backend was measured at least 1.5 times faster on this machine; `details` then
+name `gno embed --max-seconds` or the setting that selects the faster backend.
+The `embeddingRate` object carries the same values. It is omitted for HTTP
+embedding endpoints.
+
+The `model-integrity` check reads the recorded verification of each downloaded
+model. It is `info` when models were never verified, `warn` when
+`gno models verify` found a damaged one, and both point to
+`gno models verify`. Neither check loads a model, hashes a file or makes a
+network request.
 
 The additive `activation` object uses the same contract as `gno status` and
 `GET /api/status`. Doctor performs only the local lexical proof. It never starts

@@ -1342,6 +1342,10 @@ Model provisioning follows one of three modes:
 - offline: cached models only (`HF_HUB_OFFLINE=1` or `GNO_OFFLINE=1`)
 - manual: no auto-download, but explicit `gno models pull` still works (`GNO_NO_AUTO_DOWNLOAD=1`)
 
+Downloads from Hugging Face are compared with the SHA-256 published there, which
+takes one extra request per model. See
+[`gno models verify`](CLI.md#gno-models-verify) for models already on disk.
+
 The dashboard bootstrap panel reflects the active mode in plain language.
 Starting serve or daemon does not resolve or download models. An empty or offline
 model cache does not block listener startup, lexical search or metadata access.
@@ -1494,12 +1498,19 @@ startup and model loading (how long depends on the model and hardware). Lower
 checks do not keep a model loaded, and background embedding does not keep the
 generation or rerank model loaded. Remote HTTP models are not affected.
 
+**Embedding batches.** GNO measures how long a local model takes per chunk and
+sizes its embedding batches from that: about 10 seconds of work at most (5 in
+the background), and never more than a third of `inferenceTimeout`. Slow CPUs
+and busy GPUs work without changing the timeout. A batch that still exceeds it
+is retried in batches of a quarter of the size or less. Raise `inferenceTimeout`
+only if single chunks time out. The measured speed is stored per machine in
+`embed-rates.json` in the cache directory; deleting it is safe.
+
 **Background embedding.** The daemon and `gno serve` embed in batches of up to
 32 chunks and let searches go first: after at most eight search-side model
 calls, one background batch runs. None of this is configurable. A chunk that
-fails to embed stays pending and is retried on the next pass; a batch that
-exceeds `inferenceTimeout` fails only itself, and later batches still embed in
-the same pass. A pass starts 30 seconds after new chunks stop arriving, and no
+fails to embed stays pending and is retried on the next pass, and later batches
+still embed in the same pass. A pass starts 30 seconds after new chunks stop arriving, and no
 later than five minutes after the first one. Chunks already pending when the
 daemon or `gno serve` starts get a pass 30 seconds after startup.
 

@@ -132,6 +132,10 @@ export class NativeEmbeddingPort extends NativePort implements EmbeddingPort {
   private version = 0;
   private disposing = false;
 
+  get batchTimeoutMs(): number {
+    return this.client.inferenceTimeout;
+  }
+
   async init(options?: InferenceOptions): Promise<LlmResult<void>> {
     return this.withIdentity(
       async () => ({ ok: true, value: undefined }),

@@ -7,9 +7,17 @@
 
 // node:crypto: createHash for safe lock filenames
 import { createHash } from "node:crypto";
-import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
-// node:path: join for path construction, isAbsolute for cross-platform path detection
-import { isAbsolute, join } from "node:path";
+import {
+  mkdir,
+  open,
+  readFile,
+  rename,
+  rm,
+  rmdir,
+  stat,
+} from "node:fs/promises";
+// node:path: path construction and cross-platform path detection
+import { basename, isAbsolute, join } from "node:path";
 // node:url: fileURLToPath for proper file:// URL handling
 import { fileURLToPath } from "node:url";
 
@@ -26,6 +34,7 @@ import type {
 import { getModelsCachePath } from "../app/constants";
 import {
   autoDownloadDisabledError,
+  damagedDownloadError,
   downloadFailedError,
   invalidModelFileError,
   invalidUriError,
@@ -33,8 +42,15 @@ import {
   modelDownloadInterceptedError,
   modelNotCachedError,
   modelNotFoundError,
+  unverifiedReplacementError,
 } from "./errors";
 import { getLockPath, getManifestLockPath, withLock } from "./lockfile";
+import {
+  fetchPublishedHashes,
+  type HfModel,
+  type PublishedHashes,
+  splitGgufParts,
+} from "./published-hash";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // URI Parsing
@@ -53,6 +69,31 @@ type ValidatedCachedPath =
   | { ok: false; kind: "missing" }
   | { ok: false; kind: "invalid"; error: LlmError };
 
+/** Hashes of a downloaded or cached file compared with the published ones. */
+interface FileCheck {
+  /** SHA-256 of the file, for a split model over the hashes of its parts. */
+  checksum: string;
+  published: boolean;
+  /** First file that differs from its published hash. */
+  mismatch?: { expected: string; actual: string };
+}
+
+export interface ModelVerification {
+  uri: string;
+  type: ModelType;
+  path: string;
+  /**
+   * `outdated`: unchanged since its verified download, while Hugging Face now
+   * publishes another file. `unverified`: no published hash could be read.
+   */
+  status: "verified" | "outdated" | "damaged" | "unverified" | "missing";
+  sha256?: string;
+  /** Expected hash of a damaged file, when known. */
+  expected?: string;
+}
+
+/** A damaged download is fetched once more. */
+const DOWNLOAD_ATTEMPTS = 2;
 const HASH_CHUNK_BYTES = 4 * 1024 * 1024;
 const UTF8_LENIENT_DECODER = new TextDecoder("utf-8", { fatal: false });
 
@@ -305,6 +346,7 @@ export class ModelCache {
   readonly dir: string;
   private readonly manifestPath: string;
   private readonly resolveModelFileFn?: ResolveModelFile;
+  private readonly publishedHashes: PublishedHashes;
   private manifest: Manifest | null = null;
   private readOnlyManifestCache: {
     mtimeMs: number;
@@ -314,11 +356,15 @@ export class ModelCache {
 
   constructor(
     cacheDir?: string,
-    deps?: { resolveModelFile?: ResolveModelFile }
+    deps?: {
+      resolveModelFile?: ResolveModelFile;
+      publishedHashes?: PublishedHashes;
+    }
   ) {
     this.dir = cacheDir ?? getModelsCachePath();
     this.manifestPath = join(this.dir, "manifest.json");
     this.resolveModelFileFn = deps?.resolveModelFile;
+    this.publishedHashes = deps?.publishedHashes ?? fetchPublishedHashes;
   }
 
   /**
@@ -353,7 +399,9 @@ export class ModelCache {
   }
 
   /**
-   * Download a model to the cache.
+   * Download a model to the cache and compare it with the SHA-256 that
+   * Hugging Face publishes. A file that differs is deleted and fetched once
+   * more. `force` replaces a cached model only after the new file was checked.
    * Uses node-llama-cpp's resolveModelFile for HF models.
    */
   async download(
@@ -380,17 +428,20 @@ export class ModelCache {
     // Ensure cache dir exists
     await mkdir(this.dir, { recursive: true });
 
-    // Force: delete existing file to trigger re-download
-    if (force) {
-      const existingPath = await this.getCachedPath(uri);
-      if (existingPath) {
-        await rm(existingPath).catch(() => {
-          // Ignore: file may not exist or already deleted
-        });
-      }
-    }
+    const previous =
+      force && (await this.isCached(uri))
+        ? (await this.list()).find((model) => model.uri === uri)
+        : undefined;
+    // A replacement stays apart from the file in use until it is checked.
+    const directory = force
+      ? join(
+          this.dir,
+          `.replace-${createHash("sha256").update(uri).digest("hex").slice(0, 16)}`
+        )
+      : this.dir;
 
     try {
+      await mkdir(directory, { recursive: true });
       const resolveModelFile =
         this.resolveModelFileFn ??
         (await import("node-llama-cpp")).resolveModelFile;
@@ -399,8 +450,8 @@ export class ModelCache {
       // node-llama-cpp needs hf: prefix to identify HuggingFace models
       const hfUri = toNodeLlamaCppUri(parsed.value);
 
-      const resolvedPath = await resolveModelFile(hfUri, {
-        directory: this.dir,
+      const resolveOptions = {
+        directory,
         onProgress: onProgress
           ? (status: unknown) => {
               // Type-safe check for download progress status
@@ -429,23 +480,100 @@ export class ModelCache {
             }
           : undefined,
         signal,
-      });
+      };
 
-      const validation = await validateGgufFile(resolvedPath, uri, "cache");
-      if (!validation.ok) {
-        await rm(resolvedPath, { force: true }).catch(() => {
-          // Ignore deletion errors
+      for (let attempt = 1; ; attempt += 1) {
+        const downloaded = await resolveModelFile(hfUri, resolveOptions);
+        const validation = await validateGgufFile(downloaded, uri, "cache");
+        if (!validation.ok) {
+          await this.removeFiles(splitGgufParts(downloaded));
+          return validation;
+        }
+
+        const check = await this.checkFiles(parsed.value, downloaded, signal);
+        // A cancelled check has no result: the next download repeats it.
+        signal?.throwIfAborted();
+        if (check.mismatch) {
+          await this.removeFiles(splitGgufParts(downloaded));
+          if (attempt < DOWNLOAD_ATTEMPTS) continue;
+          const { expected, actual } = check.mismatch;
+          return {
+            ok: false,
+            error: damagedDownloadError(uri, expected, actual),
+          };
+        }
+
+        const replacesVerified = previous?.verification === "verified";
+        const verified =
+          check.published ||
+          (replacesVerified && previous.checksum === check.checksum);
+        if (!verified && replacesVerified) {
+          await this.removeFiles(splitGgufParts(downloaded));
+          return { ok: false, error: unverifiedReplacementError(uri) };
+        }
+
+        const path = force
+          ? await this.moveIntoCache(downloaded, previous?.path)
+          : downloaded;
+        await this.addToManifest(uri, type, path, {
+          checksum: check.checksum,
+          verification: verified ? "verified" : "unverified",
         });
-        return validation;
+        if (!verified)
+          console.warn(
+            `\n[models] Not verified: no published SHA-256 could be read for ${uri}. Check it later with: gno models verify`
+          );
+        return { ok: true, value: path };
       }
-
-      // Update manifest
-      await this.addToManifest(uri, type, resolvedPath);
-
-      return { ok: true, value: resolvedPath };
     } catch (e) {
       return { ok: false, error: downloadFailedError(uri, e) };
+    } finally {
+      // Keeps a partial download, which the next attempt continues.
+      if (force)
+        await rmdir(directory).catch(() => {
+          // Not empty or already gone
+        });
     }
+  }
+
+  /**
+   * Hash every cached Hugging Face model again, compare it with the published
+   * hash and record the result. Offline, a model verified earlier is compared
+   * with the hash it had then.
+   */
+  async verify(options: { offline: boolean }): Promise<ModelVerification[]> {
+    const { models } = await this.readManifestFromDisk();
+    const checked: {
+      entry: ModelCacheEntry;
+      checksum: string;
+      result: ModelVerification;
+    }[] = [];
+    for (const entry of models) {
+      const parsed = parseModelUri(entry.uri);
+      if (!parsed.ok || parsed.value.scheme !== "hf") continue;
+      const outcome = await this.verifyEntry(
+        entry,
+        parsed.value,
+        options.offline
+      );
+      checked.push({ entry, ...outcome });
+    }
+    await this.updateManifest((current) => {
+      for (const { entry, checksum, result } of checked) {
+        // Skips a model that was downloaded again in the meantime.
+        const stored = current.models.find(
+          ({ uri, cachedAt }) =>
+            uri === entry.uri && cachedAt === entry.cachedAt
+        );
+        if (!stored || !checksum) continue;
+        stored.checksum = checksum;
+        stored.verification =
+          result.status === "damaged" || result.status === "unverified"
+            ? result.status
+            : "verified";
+      }
+    });
+    return checked.map(({ result }) => result);
   }
 
   /**
@@ -625,6 +753,115 @@ export class ModelCache {
   // Private
   // ───────────────────────────────────────────────────────────────────────────
 
+  private async verifyEntry(
+    entry: ModelCacheEntry,
+    model: HfModel,
+    offline: boolean
+  ): Promise<{ checksum: string; result: ModelVerification }> {
+    const { uri, type, path } = entry;
+    const parts = await Promise.all(
+      splitGgufParts(path).map((part) => Bun.file(part).exists())
+    );
+    if (!parts.every(Boolean))
+      return { checksum: "", result: { uri, type, path, status: "missing" } };
+
+    const { checksum, published, mismatch } = await this.checkFiles(
+      model,
+      path,
+      undefined,
+      offline
+    );
+    const unchanged = checksum === entry.checksum;
+    const wasVerified = entry.verification === "verified";
+    let status: ModelVerification["status"] = "unverified";
+    let expected: string | undefined;
+    if (wasVerified && unchanged) status = mismatch ? "outdated" : "verified";
+    else if (published && !mismatch) status = "verified";
+    else if (
+      mismatch ||
+      wasVerified ||
+      !checksum ||
+      (entry.verification === "damaged" && unchanged)
+    ) {
+      status = "damaged";
+      expected =
+        mismatch?.expected ?? (wasVerified ? entry.checksum : undefined);
+    }
+    return {
+      checksum,
+      result: {
+        uri,
+        type,
+        path,
+        status,
+        sha256: mismatch?.actual ?? (checksum || undefined),
+        expected,
+      },
+    };
+  }
+
+  /** `published` is false when there is no hash to compare with. */
+  private async checkFiles(
+    model: HfModel,
+    path: string,
+    signal?: AbortSignal,
+    offline = false
+  ): Promise<FileCheck> {
+    const [published, actual] = await Promise.all([
+      offline ? undefined : this.publishedHashes(model, signal),
+      (async () => {
+        const hashes: string[] = [];
+        for (const part of splitGgufParts(path))
+          hashes.push(await computeSha256(part).catch(() => ""));
+        return hashes;
+      })(),
+    ]);
+    if (actual.includes("")) return { checksum: "", published: false };
+    const checksum =
+      actual.length === 1
+        ? actual[0]!
+        : new Bun.CryptoHasher("sha256")
+            .update(actual.join("\n"))
+            .digest("hex");
+    if (published?.length !== actual.length)
+      return { checksum, published: false };
+    const index = actual.findIndex((hash, part) => hash !== published[part]);
+    return {
+      checksum,
+      published: true,
+      mismatch:
+        index < 0
+          ? undefined
+          : { expected: published[index]!, actual: actual[index]! },
+    };
+  }
+
+  /** Replace a cached model with checked files; returns the new path. */
+  private async moveIntoCache(
+    downloaded: string,
+    previousPath: string | undefined
+  ): Promise<string> {
+    const moved = splitGgufParts(downloaded).map((from) => ({
+      from,
+      to: join(this.dir, basename(from)),
+    }));
+    for (const { from, to } of moved) await rename(from, to);
+    if (previousPath)
+      await this.removeFiles(
+        splitGgufParts(previousPath).filter(
+          (path) => !moved.some(({ to }) => to === path)
+        )
+      );
+    return join(this.dir, basename(downloaded));
+  }
+
+  private async removeFiles(paths: string[]): Promise<void> {
+    for (const path of paths)
+      await rm(path, { force: true }).catch(() => {
+        // Ignore deletion errors
+      });
+  }
+
   private async getValidatedCachedPath(
     uri: string
   ): Promise<ValidatedCachedPath> {
@@ -786,11 +1023,12 @@ export class ModelCache {
   private async addToManifest(
     uri: string,
     type: ModelType,
-    modelPath: string
+    modelPath: string,
+    check?: Required<Pick<ModelCacheEntry, "checksum" | "verification">>
   ): Promise<void> {
     // Get file size outside lock (IO-bound, doesn't need protection)
     let size = 0;
-    let checksum = "";
+    let checksum = check?.checksum ?? "";
     try {
       const stats = await stat(modelPath);
       size = stats.size;
@@ -799,7 +1037,7 @@ export class ModelCache {
     }
 
     try {
-      checksum = await computeSha256(modelPath);
+      checksum ||= await computeSha256(modelPath);
     } catch {
       // Best-effort metadata only
     }
@@ -816,6 +1054,7 @@ export class ModelCache {
         size,
         checksum,
         cachedAt: new Date().toISOString(),
+        ...(check ? { verification: check.verification } : {}),
       });
     });
   }
