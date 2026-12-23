@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- On Windows, saving the config no longer deletes the old `index.yml` before the new one is in place. A second GNO command or a running server could find no config at that moment and fail, and a crash could leave you without one.
+
 ## [2.23.0] - 2026-12-23
 
 ### Added

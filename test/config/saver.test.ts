@@ -126,6 +126,49 @@ describe("saveConfigToPath", () => {
     }
   });
 
+  test("another process always finds a complete config while it is saved", async () => {
+    const config = createDefaultConfig();
+    const filePath = join(tempDir, "index.yml");
+    expect((await saveConfigToPath(config, filePath)).ok).toBe(true);
+    const loader = new URL("../../src/config/loader.ts", import.meta.url).href;
+    const reader = Bun.spawn(
+      [
+        process.execPath,
+        "-e",
+        `const { loadConfigFromPath } = await import(${JSON.stringify(loader)});
+         console.log("ready");
+         for (;;) {
+           const loaded = await loadConfigFromPath(${JSON.stringify(filePath)});
+           if (!loaded.ok) console.log(loaded.error.code);
+           await Bun.sleep(1);
+         }`,
+      ],
+      { stdin: "ignore", stdout: "pipe", stderr: "inherit" }
+    );
+    try {
+      const output = reader.stdout.getReader();
+      const decoder = new TextDecoder();
+      let seen = decoder.decode((await output.read()).value);
+      const failedSaves: unknown[] = [];
+      for (let save = 0; save < 100; save += 1) {
+        const saved = await saveConfigToPath(config, filePath);
+        if (!saved.ok) failedSaves.push(saved.error);
+        await Bun.sleep(1);
+      }
+      reader.kill();
+      for (;;) {
+        const { done, value } = await output.read();
+        if (done) break;
+        seen += decoder.decode(value);
+      }
+      expect(failedSaves).toEqual([]);
+      expect(seen.trim().split(/\s+/)).toEqual(["ready"]);
+    } finally {
+      reader.kill();
+      await reader.exited;
+    }
+  });
+
   test("overwrites existing file", async () => {
     const filePath = join(tempDir, "overwrite.yml");
 

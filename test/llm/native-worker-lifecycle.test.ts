@@ -436,16 +436,16 @@ test("production entry holds pending delivery, metadata does not renew TTL, pare
       op: "init",
     }))
       child.send(frame);
-    await waitFor(() =>
-      messages.some(
-        (message) =>
-          typeof message === "object" && message !== null && "result" in message
-      )
-    );
+    const isResult = (message: unknown): boolean =>
+      typeof message === "object" && message !== null && "result" in message;
+    await waitFor(() => messages.some(isResult));
+    // On a slow machine the worker may propose idle before the request arrives.
+    const idleSinceResult = (): boolean =>
+      messages.slice(messages.findIndex(isResult)).includes("idle");
     await Bun.sleep(70);
-    expect(messages.includes("idle")).toBe(false);
+    expect(idleSinceResult()).toBe(false);
     child.send({ ack: 1 });
-    await waitFor(() => messages.includes("idle"));
+    await waitFor(idleSinceResult);
     // An idle proposal alone never exits: parent must confirm no waiting callers.
     expect(child.exitCode).toBeNull();
     child.disconnect();
