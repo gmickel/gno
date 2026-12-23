@@ -491,6 +491,8 @@ export class ModelCache {
         }
 
         const check = await this.checkFiles(parsed.value, downloaded, signal);
+        // A cancelled check has no result: the next download repeats it.
+        signal?.throwIfAborted();
         if (check.mismatch) {
           await this.removeFiles(splitGgufParts(downloaded));
           if (attempt < DOWNLOAD_ATTEMPTS) continue;

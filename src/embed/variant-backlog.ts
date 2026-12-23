@@ -553,20 +553,20 @@ export async function embedVariantBacklog(
               });
             }
 
-            if (!identityHolds()) {
-              total.errors +=
-                currentPage.owners.length + (pendingCommit?.ownersCount ?? 0);
-              deps.onProgress?.(total.embedded, total.errors);
+            const failedPage = identityHolds() ? null : currentPage;
+            if (failedPage) {
+              total.errors += failedPage.owners.length;
               if (!(await identityCurrent())) {
+                total.errors += pendingCommit?.ownersCount ?? 0;
+                deps.onProgress?.(total.embedded, total.errors);
                 identityLost = true;
                 currentPage = null;
                 break;
               }
-              after = currentPage.endCursor;
-              currentPage = fetchPreparedPage();
-              break;
+              deps.onProgress?.(total.embedded, total.errors);
             }
 
+            // The model may have reloaded: the previous page is still good.
             if (pendingCommit) {
               await handleForegroundOutcome(
                 pendingCommit.ownersCount,
@@ -579,6 +579,11 @@ export async function embedVariantBacklog(
                 })
               );
               pendingCommit = null;
+            }
+            if (failedPage) {
+              after = failedPage.endCursor;
+              currentPage = fetchPreparedPage();
+              break;
             }
 
             const nextVectors = new Map<string, Float32Array>();

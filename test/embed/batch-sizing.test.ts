@@ -22,6 +22,7 @@ import { llmError } from "../../src/llm/errors";
 import {
   recordInferenceTimeout,
   withBackgroundInference,
+  withOwnedInferenceScope,
 } from "../../src/llm/inference-scope";
 import { migration } from "../../src/store/migrations/028-vector-variants";
 import { migration as runtimeMigration } from "../../src/store/migrations/031-runtime-independent-vectors";
@@ -54,6 +55,8 @@ interface Machine {
   msPerChunk: number;
   /** Texts containing this never finish. */
   poison?: string;
+  /** The first request with a text containing this ends the model process. */
+  crash?: string;
   timeoutMs?: number;
   runtime?: string;
   label?: string;
@@ -63,6 +66,7 @@ interface Machine {
 function machinePort(machine: Machine) {
   const requests: number[] = [];
   let alive = true;
+  let crashed = false;
   let reloads = 0;
   const timeoutMs = machine.timeoutMs ?? TIMEOUT_MS;
   const embedBatch = async (texts: string[], options?: InferenceOptions) => {
@@ -77,6 +81,18 @@ function machinePort(machine: Machine) {
         ok: false as const,
         error: llmError("TIMEOUT", {
           message: "Inference deadline exceeded",
+          retryable: false,
+        }),
+      };
+    }
+    const { crash } = machine;
+    if (crash && !crashed && texts.some((t) => t.includes(crash))) {
+      crashed = true;
+      alive = false;
+      return {
+        ok: false as const,
+        error: llmError("INFERENCE_FAILED", {
+          message: "Model process ended",
           retryable: false,
         }),
       };
@@ -283,6 +299,38 @@ test("the runtime check of stored vectors is sized too", async () => {
     samples: 8,
     sample_ms: 40_000,
   });
+});
+
+test("a batch embedded before the model crashed is stored after the reload", async () => {
+  const db = openIndex(300, { 100: "crash here" });
+  const { port, reloads } = machinePort({ msPerChunk: 50, crash: "crash" });
+  const result = await embedBacklog(depsFor(db, port));
+  // Only the batch of the crash stays pending.
+  expect(result).toMatchObject({
+    ok: true,
+    value: { embedded: 236, errors: 64 },
+  });
+  expect(embeddedCount(db)).toBe(236);
+  expect(reloads()).toBe(1);
+});
+
+test("cancelling the runtime check is not reported as a timeout", async () => {
+  const db = openIndex(20);
+  await embedBacklog(depsFor(db, machinePort({ msPerChunk: 50 }).port));
+  db.run("INSERT INTO documents VALUES (21, 'm21', 'Doc 21', 1, 'docs')");
+  db.run("INSERT INTO content_chunks VALUES ('m21', 0, 'body 21')");
+  const { port } = machinePort({ msPerChunk: 50, runtime: "d".repeat(64) });
+  const { embedBatch } = port;
+  const controller = new AbortController();
+  port.embedBatch = (texts, options) => {
+    controller.abort();
+    return embedBatch(texts, options);
+  };
+  const outcome = await withOwnedInferenceScope(
+    { signal: controller.signal },
+    () => embedBacklog(depsFor(db, port))
+  ).catch(String);
+  expect(outcome).toBe("AbortError: Inference cancelled");
 });
 
 test("rebinding stored vectors keeps full pages without a measurement", async () => {

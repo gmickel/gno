@@ -18,6 +18,7 @@ import {
   createEmbedBatchSizer,
   type EmbedBatchSizer,
   embedTextsSized,
+  EmbedTimeoutError,
 } from "../../embed/batch-sizing";
 import { getVariantModelFingerprint } from "../../embed/fingerprint";
 import { recordInferenceTimeout } from "../../llm/inference-scope";
@@ -212,7 +213,7 @@ async function embedSample(
     requireAll: true,
   }).catch((cause: unknown) => {
     // A search that verifies its runtime reports the timeout to its caller.
-    recordInferenceTimeout();
+    if (cause instanceof EmbedTimeoutError) recordInferenceTimeout();
     throw cause;
   });
   const failure = result.ok

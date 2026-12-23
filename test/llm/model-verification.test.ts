@@ -122,6 +122,23 @@ describe("download", () => {
     expect(String(warn.mock.calls[0]?.[0])).toContain("gno models verify");
   });
 
+  test("a download cancelled during the check is not recorded", async () => {
+    const controller = new AbortController();
+    const { cache } = cacheWith([good], async () => {
+      controller.abort();
+      return undefined;
+    });
+    const result = await cache.download(
+      URI,
+      "embed",
+      undefined,
+      false,
+      controller.signal
+    );
+    expect(result.ok).toBe(false);
+    expect(await cache.isCached(URI)).toBe(false);
+  });
+
   test("checks every part of a split model", async () => {
     const file = "model-00001-of-00002.gguf";
     const { cache } = cacheWith(

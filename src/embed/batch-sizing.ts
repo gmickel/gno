@@ -39,6 +39,9 @@ const MAX_FAILURE_SAMPLES = 5;
 
 const TIMEOUT_MESSAGE = "Inference deadline exceeded";
 
+/** The model did not answer in time, unlike a cancelled or failed request. */
+export class EmbedTimeoutError extends Error {}
+
 interface Measurement {
   chunks: number;
   ms: number;
@@ -227,16 +230,16 @@ export async function embedTextsSized(
     if (!result) {
       sizer.recordTimeout(batch);
       if (sizer.stuck || (options.requireAll && batch.length === 1))
-        throw new Error(
+        throw new EmbedTimeoutError(
           `${TIMEOUT_MESSAGE}: a single chunk did not finish within ${sizer.batchTimeoutMs / 1000} s (models.inferenceTimeout)`
         );
       // The timed-out native worker may have been retired; load it again.
       const reloaded = await withInferencePage(() => embedPort.init());
-      if (!reloaded?.ok)
-        throw new Error(
-          reloaded?.error.message ??
-            "Embedding model reload exceeded its inference deadline"
+      if (!reloaded)
+        throw new EmbedTimeoutError(
+          "Embedding model reload exceeded its inference deadline"
         );
+      if (!reloaded.ok) throw new Error(reloaded.error.message);
       continue;
     }
     if (!result.ok) {
