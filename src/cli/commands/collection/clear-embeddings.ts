@@ -10,6 +10,7 @@ import { CliError } from "../../errors";
 
 interface ClearEmbeddingsOptions {
   all?: boolean;
+  configPath?: string;
   indexName?: string;
   json?: boolean;
 }
@@ -18,7 +19,7 @@ export async function collectionClearEmbeddings(
   name: string,
   options: ClearEmbeddingsOptions = {}
 ): Promise<void> {
-  const configResult = await loadConfig();
+  const configResult = await loadConfig(options.configPath);
   if (!configResult.ok) {
     throw new CliError(
       "RUNTIME",

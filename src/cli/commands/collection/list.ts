@@ -23,6 +23,7 @@ function sanitize(input: string): string {
 }
 
 interface ListOptions {
+  configPath?: string;
   json?: boolean;
   md?: boolean;
 }
@@ -118,7 +119,7 @@ function formatTerminal(collections: ListedCollection[]): string {
 
 export async function collectionList(options: ListOptions): Promise<void> {
   // Load config
-  const result = await loadConfig();
+  const result = await loadConfig(options.configPath);
   if (!result.ok) {
     throw new CliError(
       "RUNTIME",

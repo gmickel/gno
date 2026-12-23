@@ -168,11 +168,10 @@ async function checkConfig(configPath?: string): Promise<DoctorCheck> {
     };
   }
 
-  const paths = getConfigPaths();
   return {
     name: "config",
     status: "ok",
-    message: `Config loaded: ${paths.configFile}`,
+    message: `Config loaded: ${configPath ?? getConfigPaths().configFile}`,
   };
 }
 

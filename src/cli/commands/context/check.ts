@@ -36,13 +36,15 @@ export interface CheckResult {
  * - Prefix scopes reference existing collections
  *
  * @param format - Output format (terminal, json, md)
+ * @param options - Command options
  * @returns Exit code
  */
 export async function contextCheck(
-  format: OutputFormat = "terminal"
+  format: OutputFormat = "terminal",
+  options: { configPath?: string } = {}
 ): Promise<number> {
   // Load config
-  const configResult = await loadConfig();
+  const configResult = await loadConfig(options.configPath);
   if (!configResult.ok) {
     console.error(`Error: ${configResult.error.message}`);
     return 1;

@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - On Windows, saving the config no longer deletes the old `index.yml` before the new one is in place. A second GNO command or a running server could find no config at that moment and fail, and a crash could leave you without one.
+- `collection list`, `collection clear-embeddings`, `context list`, `context check` and `models list` now use the config named by `--config`. They always read the default one, so `clear-embeddings` could delete embeddings that the selected config still uses.
+- `doctor` now names the config file it loaded when you pass `--config`.
 
 ## [2.23.0] - 2026-12-23
 
