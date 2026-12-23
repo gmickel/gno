@@ -1,6 +1,6 @@
 /**
  * Config saving with atomic writes.
- * Writes config to temp file, then renames to target (atomic on POSIX).
+ * Writes config to temp file, then renames it over the target.
  *
  * @module src/config/saver
  */
@@ -23,6 +23,11 @@ export type SaveError =
   | { code: "VALIDATION_ERROR"; message: string }
   | { code: "IO_ERROR"; message: string; cause: Error };
 
+/** How long a save waits for readers of the current file on Windows. */
+const REPLACE_TIMEOUT_MS = 2000;
+const REPLACE_RETRY_MS = 10;
+const REPLACE_BLOCKED_CODES = new Set(["EACCES", "EBUSY", "EPERM"]);
+
 let configWriteGeneration = 0;
 
 /** Monotonic counter incremented whenever config/text is atomically saved. */
@@ -33,6 +38,29 @@ export function getConfigWriteGeneration(): number {
 // ─────────────────────────────────────────────────────────────────────────────
 // Saving Functions
 // ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Move a finished temp file over the target, so the target always exists.
+ * Windows refuses this while another process has the target open, so retry
+ * there. Deleting the target first would leave a moment without a config.
+ */
+async function replaceFile(tempPath: string, filePath: string): Promise<void> {
+  const deadline = Date.now() + REPLACE_TIMEOUT_MS;
+  for (;;) {
+    try {
+      await rename(tempPath, filePath);
+      return;
+    } catch (cause) {
+      const isBlocked =
+        process.platform === "win32" &&
+        cause instanceof Error &&
+        "code" in cause &&
+        REPLACE_BLOCKED_CODES.has(String(cause.code));
+      if (!isBlocked || Date.now() >= deadline) throw cause;
+      await Bun.sleep(REPLACE_RETRY_MS);
+    }
+  }
+}
 
 /**
  * Save config to default location or specified path.
@@ -116,13 +144,8 @@ export async function saveTextToPath(
     };
   }
 
-  // Rename temp to target (atomic on POSIX, needs unlink on Windows)
   try {
-    if (process.platform === "win32") {
-      // Windows rename fails if dest exists, so unlink first (ignore ENOENT).
-      await unlink(filePath).catch(() => undefined);
-    }
-    await rename(tempPath, filePath);
+    await replaceFile(tempPath, filePath);
   } catch (cause) {
     // Clean up temp file on rename failure
     try {
