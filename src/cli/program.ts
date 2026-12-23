@@ -19,6 +19,7 @@ import {
   VERSION,
 } from "../app/constants";
 import { INDEX_NAME_REQUIREMENTS, isValidIndexName } from "../app/index-name";
+import { isValidSourceName } from "../config/embed-sources";
 import { resolveDepthPolicy } from "../core/depth-policy";
 import { residentShutdownHandlerInstalled } from "../core/resident-shutdown-handler";
 import { parseAndValidateTagFilter } from "../core/tags";
@@ -218,6 +219,26 @@ function parseCsvValues(raw: unknown): string[] | undefined {
     .map((v) => v.trim().toLowerCase())
     .filter((v) => v.length > 0);
   return values.length > 0 ? values : undefined;
+}
+
+/** Splits `--from`; undefined keeps the configured `embedSources`. */
+function parseEmbedSources(raw: unknown): string[] | undefined {
+  if (typeof raw !== "string") return undefined;
+  const names = raw
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
+  if (!names.length)
+    throw new CliError("VALIDATION", "--from needs a host or a file");
+  if (names.length > 1 && names.includes("none"))
+    throw new CliError(
+      "VALIDATION",
+      "--from none cannot be combined with other sources"
+    );
+  const invalid = names.find((name) => !isValidSourceName(name));
+  if (invalid)
+    throw new CliError("VALIDATION", `Invalid --from source: ${invalid}`);
+  return names;
 }
 
 function addWriteLeaseFlags(command: Command): Command {
@@ -1651,6 +1672,10 @@ function wireOnboardingCommands(program: Command): void {
       )
       .option("--git-pull", "run git pull in git repositories")
       .option("--models-pull", "download models if missing")
+      .option(
+        "--from <sources>",
+        "take finished vectors from these first: SSH hosts or .gnovec files, comma-separated (none: ignore embedSources)"
+      )
       .option("--json", "JSON output")
   ).action(
     async (
@@ -1670,12 +1695,18 @@ function wireOnboardingCommands(program: Command): void {
         noGraph: cmdOpts.graph === false,
         gitPull: Boolean(cmdOpts.gitPull),
         modelsPull: Boolean(cmdOpts.modelsPull),
+        from: parseEmbedSources(cmdOpts.from),
         yes: globals.yes,
         verbose: globals.verbose,
         json: getFormat(cmdOpts) === "json",
         lockWaitMs: lease.lockWaitMs,
         noWait: lease.noWait,
       };
+      if (opts.noEmbed && opts.from)
+        throw new CliError(
+          "VALIDATION",
+          "--from cannot be combined with --no-embed"
+        );
       const result = await index(opts);
 
       if (!result.success) {
@@ -3764,6 +3795,14 @@ function wireManagementCommands(program: Command): void {
         "--max-seconds <num>",
         "stop after the batch that reaches this many seconds"
       )
+      .option(
+        "--from <sources>",
+        "take finished vectors from these first: SSH hosts or .gnovec files, comma-separated (none: ignore embedSources)"
+      )
+      .option(
+        "--fetch-only",
+        "store what the sources have and leave the rest pending"
+      )
       .option("--json", "JSON output")
   ).action(
     async (
@@ -3800,6 +3839,8 @@ function wireManagementCommands(program: Command): void {
         dryRun: Boolean(cmdOpts.dryRun),
         maxChunks: parseRunLimit("max-chunks", cmdOpts.maxChunks),
         maxSeconds: parseRunLimit("max-seconds", cmdOpts.maxSeconds),
+        from: parseEmbedSources(cmdOpts.from),
+        fetchOnly: Boolean(cmdOpts.fetchOnly),
         yes: globals.yes,
         newPartition: Boolean(cmdOpts.newPartition),
         json: format === "json",
@@ -4021,6 +4062,50 @@ function wireVecCommands(program: Command): void {
       `${formatVecGc(result, { json: format === "json" })}\n`
     );
   });
+
+  // vec export
+  vecCmd
+    .command("export")
+    .description(
+      "Export finished vectors for another machine (read-only, no write lease)"
+    )
+    .option(
+      "-c, --collection <name>",
+      "collection to export (repeatable)",
+      collectRepeatableValue,
+      []
+    )
+    .option("-o, --output <file>", "file to write, ending in .gnovec")
+    .option(
+      "--hashes-stdin",
+      "answer a request from standard input on standard output (used over SSH by `gno embed --from`)"
+    )
+    .option("--json", "JSON output")
+    .action(async (cmdOpts: Record<string, unknown>) => {
+      const json = getFormat(cmdOpts) === "json";
+      const globals = getGlobals();
+      const { formatVecExport, vecExportFile, vecExportRequested } =
+        await import("./commands/vec-export");
+      const options = { configPath: globals.config, indexName: globals.index };
+      const collections = cmdOpts.collection as string[];
+      const output = cmdOpts.output as string | undefined;
+      if (cmdOpts.hashesStdin) {
+        if (collections.length || output)
+          throw new CliError(
+            "VALIDATION",
+            "--hashes-stdin cannot be combined with --collection or --output"
+          );
+        await vecExportRequested(options);
+        return;
+      }
+      if (!collections.length || !output)
+        throw new CliError(
+          "VALIDATION",
+          "gno vec export needs --collection <name> and --output <file>"
+        );
+      const receipt = await vecExportFile({ ...options, collections, output });
+      process.stdout.write(`${formatVecExport(receipt, { json })}\n`);
+    });
 
   // vec rebuild
   addWriteLeaseFlags(

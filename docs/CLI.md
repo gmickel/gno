@@ -1231,6 +1231,23 @@ gno embed --no-wait          # Exit 4 immediately if a writer holds the lease
 If you only want one collection to catch up after a model change, use the
 positional collection argument or `--collection`.
 
+If another of your machines already embedded the same notes, take its vectors
+instead of computing them again:
+
+```bash
+gno embed --from desktop            # any host `ssh` can reach
+gno embed --from desktop,server     # asked in order, the rest embedded here
+gno embed --from ./docs.gnovec      # a file from `gno vec export`
+gno embed --from desktop --fetch-only   # leave the rest pending
+gno embed --from none               # ignore `embedSources` for this run
+```
+
+The receipt lists per source how many vectors were requested, received and
+rejected (`sources` in `--json`), plus the chunks fetched and embedded here. A
+source that is off or does not match never fails the run. `--force` computes
+everything here. See [Several Machines](guides/several-machines.md) for the
+setup, defaults and privacy.
+
 To embed a large backlog in slices, bound each run:
 
 ```bash
@@ -2523,6 +2540,7 @@ Vector index maintenance. Use when vector search returns empty despite embedding
 gno vec sync      # Sync the vec0 index with the stored vectors
 gno vec rebuild   # Full rebuild of the vec0 index
 gno vec drop 9a8b7c6d5e4f   # Drop an abandoned shadow partition
+gno vec export -c docs -o docs.gnovec   # Export finished vectors for another machine
 gno vec gc --dry-run        # Report stored vectors no active document can use
 gno vec gc                  # Remove them
 gno vec gc --strict         # Remove every vector without its own active document
@@ -2538,6 +2556,12 @@ gno vec prune --vacuum      # Prune and run in-place SQLite VACUUM to shrink the
   hint for exactly the partitions drop accepts. Active partitions, legacy ones
   included, are refused: another runtime may read them, and an active legacy
   partition may hold the only copy of the vectors until its one-time re-key.
+- `export` - Write the finished vectors of the named collections (`-c`,
+  repeatable) to a `.gnovec` file for `gno embed --from <file>` on another
+  machine. It only reads: other GNO processes can keep running. The file holds no
+  text, titles, paths or collection names, but vectors can partly reveal their
+  text, so treat it like the notes. `--hashes-stdin` is how GNO answers another
+  machine over SSH. See [Several Machines](guides/several-machines.md).
 - `gc` - Remove stored vector variants that no active document can use, in
   every partition (active, shadow and legacy-keyed), with their owner bindings
   and vector index rows. A vector stays while any active document with the same

@@ -7,8 +7,9 @@ allowed-tools: Bash(gno:*) Read
 # GNO - Local Knowledge Engine
 
 Fast local semantic search. Index once, search instantly. Local inference needs
-no API key; configured HTTP backends and explicit gno.sh publishing are separate
-network boundaries.
+no API key; configured HTTP backends, embedding sources the user named
+(`embedSources`, `--from`) and explicit gno.sh publishing are separate network
+boundaries.
 
 ## When to Use This Skill
 
@@ -557,6 +558,8 @@ gno embed              # Embed only (if already synced)
 gno embed travel       # Embed one collection only
 # or
 gno embed --collection travel
+# Another machine has the same notes embedded already (SSH host the user named)
+gno embed --from desktop
 ```
 
 MCP `gno.sync` and `gno.capture` do NOT auto-embed. Use CLI for embedding.

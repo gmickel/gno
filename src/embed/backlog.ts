@@ -42,6 +42,11 @@ import {
   MAX_EMBED_CHUNK_ATTEMPTS,
 } from "./retry";
 import { embedVariantBacklog } from "./variant-backlog";
+import {
+  embedWithSources,
+  type VectorSourceDeps,
+  type VectorSourceReceipt,
+} from "./vector-sources";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -81,6 +86,8 @@ export interface EmbedBacklogDeps {
   limits?: EmbedRunLimits;
   /** Set by `prepareEmbeddingBacklog` for local models: sizes each batch. */
   sizer?: EmbedBatchSizer;
+  /** Machines and files that may already have the vectors (local models only). */
+  sources?: VectorSourceDeps;
 }
 
 export interface EmbedRunLimits {
@@ -124,6 +131,10 @@ export interface EmbedBacklogResult {
   vectorGc?: { variants: number; bytes: number; remaining: boolean };
   /** Automatic vector GC failed; the pass's embeddings are unaffected. */
   vectorGcError?: string;
+  /** Chunks whose vector came from a source; not part of `embedded`. */
+  fetched?: number;
+  /** One entry per source asked in this pass. */
+  sources?: VectorSourceReceipt[];
 }
 
 interface Cursor {
@@ -157,7 +168,10 @@ export async function embedBacklog(
   const prepared = turn.value;
   if (!prepared.ok) return prepared;
   deps = prepared.value;
-  if (deps.variantStore) return embedVariantBacklog(deps, deps.variantStore);
+  if (deps.variantStore)
+    return deps.sources?.list.length && !isHttpModelUri(deps.modelUri)
+      ? embedWithSources(deps, deps.variantStore)
+      : embedVariantBacklog(deps, deps.variantStore);
   const { statsPort, embedPort, vectorIndex, modelUri, collection } = deps;
   const background = isBackgroundInference();
   const batchSize = background

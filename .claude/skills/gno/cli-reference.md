@@ -126,7 +126,7 @@ gno collection clear-embeddings <name> [--all] [--json]
 ### gno embed
 
 ```bash
-gno embed [collection] [--collection <name>] [--force] [--model <uri>] [--batch-size <n>] [--max-chunks <n>] [--max-seconds <n>] [--dry-run] [--new-partition]
+gno embed [collection] [--collection <name>] [--from <source>[,<source>...]] [--fetch-only] [--force] [--model <uri>] [--batch-size <n>] [--max-chunks <n>] [--max-seconds <n>] [--dry-run] [--new-partition]
 ```
 
 `--batch-size` is an upper limit, `64` by default (background embedding is capped at `32`): GNO sizes batches of a local model from its measured speed, so slow machines need no longer `models.inferenceTimeout`. Progress and `--json` report `backend`, `chunksPerSecond` and `estimatedSeconds`; `gno doctor` (`embedding-rate`) reports the last speed, the time to clear the backlog and a faster backend measured on this machine. Use `--max-chunks` or `--max-seconds` to process a large backlog in bounded slices.
@@ -197,8 +197,14 @@ them in a collection instead.
 Generate embeddings only.
 
 ```bash
-gno embed [--force] [--model <uri>] [--batch-size <n>] [--max-chunks <n>] [--max-seconds <n>] [--dry-run] [--new-partition]
+gno embed [--from <source>[,<source>...]] [--fetch-only] [--force] [--model <uri>] [--batch-size <n>] [--max-chunks <n>] [--max-seconds <n>] [--dry-run] [--new-partition]
 ```
+
+`--from desktop` (an SSH host) or `--from ./docs.gnovec` (a file from `gno vec
+export`) takes finished vectors from another machine with the same notes and
+embeds only the rest here. Both need the same embedding model. `--fetch-only`
+leaves the rest pending. `embedSources` in `index.yml` is the default list;
+`--from none` ignores it. Name only machines the user named.
 
 ## Project Profiles
 
@@ -968,6 +974,7 @@ gno vec rebuild            # Full rebuild of v1 and v2 mirrors from stored vecto
 gno vec drop <partition>   # Drop an abandoned shadow partition (id prefix from gno status)
 gno vec gc [--dry-run]     # Remove stored vectors no active document can use (all partitions)
 gno vec gc --strict        # Also remove vectors only identical unembedded content keeps (keyword-only collections)
+gno vec export -c <name> -o <file>.gnovec   # Vectors for another machine (read-only; treat the file like the notes)
 gno vec prune              # Drop superseded legacy vec_<hash> tables, content_vectors rows, and orphan mirrors
 gno vec prune --vacuum     # Prune and run in-place SQLite VACUUM to shrink the DB file
 ```

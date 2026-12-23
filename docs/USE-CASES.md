@@ -52,7 +52,8 @@ The workflow becomes:
 
 The default local-model path keeps indexed content on your machine and GNO
 collects no telemetry. Model downloads, configured HTTP inference endpoints,
-and explicit gno.sh uploads are network boundaries you control.
+machines you name as embedding sources, and explicit gno.sh uploads are network
+boundaries you control.
 
 ### Why GNO Works Where Others Fail
 

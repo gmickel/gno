@@ -7,6 +7,8 @@
  * @module src/cli/commands/indexCmd
  */
 
+import type { VectorSourceReceipt } from "../../embed/vector-sources";
+
 import { isInitialized } from "../../config";
 import {
   parsePathsFromStdin,
@@ -34,7 +36,11 @@ import {
 } from "../../ingestion";
 import { loadConfigCached } from "../config-cache";
 import { CliError } from "../errors";
-import { type EmbedResult, embedStageOutcome } from "./embed";
+import {
+  type EmbedResult,
+  embedStageOutcome,
+  formatEmbeddedChunks,
+} from "./embed";
 import {
   formatSyncResultLines,
   initStore,
@@ -66,6 +72,8 @@ export interface IndexOptions extends CliWriteLeaseOptions {
   modelsPull?: boolean;
   /** Run git pull in git repositories */
   gitPull?: boolean;
+  /** Asked for vectors first, instead of `embedSources` */
+  from?: string[];
   /** Accept defaults, no prompts */
   yes?: boolean;
   /** Verbose output */
@@ -108,6 +116,9 @@ export interface IndexEmbedSummary {
   errors: number;
   contentionErrors: number;
   duration: number;
+  /** Chunks whose vector came from a source; not part of `embedded`. */
+  fetched?: number;
+  sources?: VectorSourceReceipt[];
 }
 
 /** Receipt fields shared by successful and failed runs that reached a stage. */
@@ -351,6 +362,7 @@ export async function index(options: IndexOptions = {}): Promise<IndexResult> {
         configPath: options.configPath,
         indexName: options.indexName,
         collection: options.collection,
+        from: options.from,
         verbose: options.verbose,
         json: options.json,
         skipWriteLease: true,
@@ -363,6 +375,8 @@ export async function index(options: IndexOptions = {}): Promise<IndexResult> {
             errors: result.errors,
             contentionErrors: result.contentionErrors,
             duration: result.duration,
+            fetched: result.fetched,
+            sources: result.sources,
           }
         : undefined;
       const receipt: IndexReceipt = {
@@ -394,15 +408,6 @@ export function formatIndex(
   result: IndexResult,
   options: IndexOptions
 ): string {
-  function formatDuration(seconds: number): string {
-    if (seconds < 60) {
-      return `${seconds.toFixed(1)}s`;
-    }
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins}m ${secs.toFixed(0)}s`;
-  }
-
   if (!result.success && !result.stages) {
     return `Error: ${result.error}`;
   }
@@ -444,10 +449,8 @@ export function formatIndex(
   } else if (stages.embed.state === "skipped") {
     lines.push(`Embedding skipped (${stages.embed.reason ?? "not attempted"})`);
   } else if (result.embedResult) {
-    const { embedded, errors, contentionErrors, duration } = result.embedResult;
-    lines.push(
-      `Embedded ${embedded.toLocaleString()} chunks in ${formatDuration(duration)}`
-    );
+    const { errors, contentionErrors } = result.embedResult;
+    lines.push(...formatEmbeddedChunks(result.embedResult));
     if (errors > 0) {
       lines.push(`${errors.toLocaleString()} chunks failed to embed.`);
     }

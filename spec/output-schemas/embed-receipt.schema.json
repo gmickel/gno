@@ -46,7 +46,9 @@
     },
     "errorSamples": {
       "type": "array",
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "description": "Up to a few distinct failure messages."
     },
     "suggestion": {
@@ -88,21 +90,71 @@
       "type": "integer",
       "minimum": 0,
       "description": "Time to embed `remaining` at `chunksPerSecond`."
+    },
+    "fetched": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Chunks whose vector came from a source; not part of `embedded`. Present with `sources`."
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "description": "One entry per vector source asked in this run, in order. Absent when none was asked.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source", "requested", "received", "rejected"],
+        "properties": {
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "description": "SSH host or `.gnovec` file as named by the user."
+          },
+          "requested": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Distinct vectors still missing when the source was asked."
+          },
+          "received": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rejected": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Received vectors that failed a check and were not stored."
+          },
+          "error": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Why the source was not used, or not to the end. The run continues without it."
+          }
+        }
+      }
     }
   },
   "dependencies": {
     "backend": ["chunksPerSecond", "estimatedSeconds", "remaining"],
     "stopped": ["remaining"],
-    "incomplete": ["remaining"]
+    "incomplete": ["remaining"],
+    "fetched": ["sources", "remaining"],
+    "sources": ["fetched"]
   },
   "if": {
-    "properties": { "stopped": { "const": "limit" } },
+    "properties": {
+      "stopped": {
+        "const": "limit"
+      }
+    },
     "required": ["stopped"]
   },
   "then": {
     "description": "A limit stop leaves work pending and is never a runtime change.",
     "properties": {
-      "remaining": { "type": "integer", "minimum": 1 },
+      "remaining": {
+        "type": "integer",
+        "minimum": 1
+      },
       "incomplete": false
     }
   }

@@ -21,8 +21,9 @@ gno serve
 
 The GNO Web UI provides a complete graphical interface to your local knowledge
 index. Create, edit, search, and manage documents on your machine. Model
-downloads, explicitly configured HTTP inference, and gno.sh publishing are
-separate network boundaries.
+downloads, explicitly configured HTTP inference,
+[embedding sources](CONFIGURATION.md#embedding-sources) you name, and gno.sh
+publishing are separate network boundaries.
 
 The browser does not infer a project root. Web UI retrieval uses the same REST
 trust boundary: any `projectHints` input is opaque/untrusted and has zero

@@ -252,6 +252,7 @@ Need model overrides instead of a full preset switch?
 
 - [Per-Collection Models](guides/per-collection-models.md)
 - [Bring Your Own Models](guides/bring-your-own-models.md)
+- [Several Machines](guides/several-machines.md)
 - [Code Embeddings](guides/code-embeddings.md)
 
 The dashboard also shows:

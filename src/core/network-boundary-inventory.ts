@@ -24,7 +24,9 @@ export interface NetworkBoundaryInventoryEntry {
     | "disabled"
     | "local_process_only"
     | "loopback_only"
-    | "no_collection_data";
+    | "no_collection_data"
+    /** Only to machines the user names; sends hashes, never collection text. */
+    | "user_named_source";
   serverBoundary?: string;
 }
 
@@ -108,6 +110,14 @@ export const NETWORK_BOUNDARY_INVENTORY = [
     primitive: "child_process",
     action: null,
     enforcement: "local_process_only",
+  },
+  {
+    id: "embed-vector-source",
+    key: "src/embed/vector-sources.ts::child_process#1",
+    path: "src/embed/vector-sources.ts",
+    primitive: "child_process",
+    action: null,
+    enforcement: "user_named_source",
   },
   {
     id: "sync-update-command",

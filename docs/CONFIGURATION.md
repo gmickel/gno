@@ -107,6 +107,11 @@ gateway:
   enableWrite: false
   toolProfile: full
 
+# Machines or files asked for finished embeddings before computing them here
+# (see "Embedding sources").
+# embedSources:
+#   - desktop
+
 # Private local retrieval receipts are absent/off by default.
 retrievalTraces:
   enabled: false
@@ -317,6 +322,10 @@ relax collection policy; `gateway.enableWrite` does not relax it either.
 Mixed evidence and derived artifacts use the most restrictive participating
 collection. Explicit partial checks disclose every omitted collection and
 reason; normal operations never silently drop restricted evidence.
+
+[Embedding sources](#embedding-sources) work for every collection, `local_only`
+included. GNO sends a source only hashes of text, and gets back vectors for text
+this machine already has. It contacts only the sources you name.
 
 ### Collection limits
 
@@ -1563,6 +1572,33 @@ busyTimeoutMs: 120000
 
 Inspect the live value (the pragma on the open database, not the config echo)
 with `gno doctor` or `gno doctor --json`.
+
+## Embedding sources
+
+`embedSources` lists machines or files that may already have the embeddings of
+your notes. `gno embed`, `gno index`, `gno serve` and `gno daemon` ask them in
+order and embed only what is still missing. The default is no source.
+
+```yaml
+embedSources:
+  - desktop # any host `ssh` can reach without a password prompt
+  - host: me@server
+    command: /opt/gno/bin/gno # optional: how to start GNO there
+    index: work # optional: index name there
+  - ~/shared/docs.gnovec # a file from `gno vec export`
+```
+
+- `gno embed --from <source>` replaces the list for one run, `--from none`
+  ignores it.
+- GNO connects only when chunks are pending. The background embedder asks a
+  source that failed again after 15 minutes.
+- `command` runs in a shell on that host, so it can set variables or a path.
+- SSH hosts work on macOS and Linux. Files work everywhere and need an absolute or
+  `~/` path here.
+- Embeddings from HTTP endpoints are neither shared nor fetched.
+
+A source learns the hashes of the text you ask about, never the text. Setup,
+checks and privacy: [Several Machines](guides/several-machines.md).
 
 ## Coarse vector search
 
