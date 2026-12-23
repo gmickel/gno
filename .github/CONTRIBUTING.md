@@ -11,19 +11,24 @@ docs-only runs do not emit those names. Documentation-only PRs and main pushes
 skip runtime jobs, with that decision checked by the aggregate. Unknown paths
 and unavailable diffs select full coverage.
 
-| Trigger                        | Core Linux/macOS            | Windows full suite                                         | Watcher                            | Clipper Chromium E2E                                          |
-| ------------------------------ | --------------------------- | ---------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------- |
-| Relevant PR                    | Bun 1.4.2                   | Runtime/filesystem/package changes or `test-windows` label | Bun 1.4.1 on three OSes            | Clipper, web ingestion, package/dependency or unknown changes |
-| Main push                      | Relevant changes            | Non-documentation changes                                  | Relevant changes                   | Relevant changes                                              |
-| Weekly Monday / manual CI      | Bun 1.4.2                   | Always                                                     | Bun 1.4.1 and latest on three OSes | Always                                                        |
-| Release tag / publish dispatch | Bun 1.4.2 on all three OSes | Always                                                     | Covered by release tests           | Package verification                                          |
+| Trigger                        | Core Linux/macOS                       | Windows full suite                                         | Watcher                            | Clipper Chromium E2E                                          |
+| ------------------------------ | -------------------------------------- | ---------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------- |
+| Relevant PR                    | Bun 1.4.2; Linux also 1.5.0            | Runtime/filesystem/package changes or `test-windows` label | Bun 1.4.1 on three OSes            | Clipper, web ingestion, package/dependency or unknown changes |
+| Main push                      | Same, for relevant changes             | Non-documentation changes                                  | Relevant changes                   | Relevant changes                                              |
+| Weekly Monday / manual CI      | Bun 1.4.2 and latest; Linux also 1.5.0 | Bun 1.4.2 and latest                                       | Bun 1.4.1 and latest on three OSes | Always                                                        |
+| Release tag / publish dispatch | Bun 1.4.2 on all three OSes            | Always                                                     | Covered by release tests           | Package verification                                          |
 
 PR label changes trigger classification immediately. Superseded PR runs cancel;
 main/manual runs keep independent concurrency groups. Latest-Bun watcher
 compatibility runs weekly and on demand, separate from the pinned PR gate.
+The same runs put the full suite and the package smoke on the latest Bun, so a
+new Bun release cannot turn an unrelated PR red.
 
 Repository installs use Bun 1.4.2 to read the current lockfile format. Watcher
-jobs install with 1.4.2 before selecting their declared compatibility runtime.
+and test jobs install with 1.4.2 before selecting their declared runtime. After
+that step they call `bun <script>` directly: inside `bun run`, `bun` is the
+pinned version from `node_modules/.bin`, so a package script would test 1.4.2.
+PR runs of the Windows suite use 1.4.2.
 Windows desktop packaging runs for runtime, asset, dependency, shell, and its
 own workflow changes, with PR cancellation and the same pinned build runtime.
 Root `README.md` and user-facing `docs/` pages do not trigger it. Files under

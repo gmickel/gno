@@ -216,12 +216,12 @@ describe("cached local agent lock", () => {
   });
 
   test("fails closed for absent or checksum-mismatched local files", async () => {
-    expect(
+    await expect(
       loadAndPreflightAgentModelLock(undefined, AGENT_MODEL_LOCK_PATH)
     ).rejects.toThrow("GNO_AGENTIC_MODEL_PATH");
     await withTinyLockedModel(async ({ model, lock }) => {
       await Bun.write(model, "tampered");
-      expect(loadAndPreflightAgentModelLock(model, lock)).rejects.toThrow(
+      await expect(loadAndPreflightAgentModelLock(model, lock)).rejects.toThrow(
         "checksum mismatch"
       );
     });
@@ -237,7 +237,7 @@ describe("cached local agent lock", () => {
           '"modelUri": "hf:test/locked-model/model.gguf",\n  "modelUri": "hf:test/other/model.gguf",'
         )
       );
-      expect(loadAndPreflightAgentModelLock(model, lock)).rejects.toThrow(
+      await expect(loadAndPreflightAgentModelLock(model, lock)).rejects.toThrow(
         "Duplicate JSON key"
       );
     });
@@ -294,9 +294,9 @@ describe("cached local agent lock", () => {
         },
         new AbortController().signal
       );
-      expect(session.next([], new AbortController().signal)).rejects.toThrow(
-        "not one JSON value"
-      );
+      await expect(
+        session.next([], new AbortController().signal)
+      ).rejects.toThrow("not one JSON value");
       await started.runtime.dispose();
     });
   });
@@ -329,9 +329,9 @@ describe("cached local agent lock", () => {
         },
         new AbortController().signal
       );
-      expect(session.next([], new AbortController().signal)).rejects.toThrow(
-        "Duplicate JSON key"
-      );
+      await expect(
+        session.next([], new AbortController().signal)
+      ).rejects.toThrow("Duplicate JSON key");
       await started.runtime.dispose();
     });
   });

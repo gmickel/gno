@@ -343,7 +343,7 @@ describe("Context evidence materialization", () => {
     const { store } = createStore(state);
     const wrongSource = resultForDocument(document, chunk);
     wrongSource.source.sourceHash = sha256Text("wrong");
-    expect(
+    await expect(
       materializeContextEvidenceCandidates(
         store,
         [plannedCandidate(wrongSource)],
@@ -354,7 +354,7 @@ describe("Context evidence materialization", () => {
     const corruptChunk = { ...chunk, startLine: 1, endLine: 1 };
     state.chunks.set(mirrorHash, [corruptChunk]);
     const wrongCoordinates = resultForDocument(document, corruptChunk);
-    expect(
+    await expect(
       materializeContextEvidenceCandidates(
         store,
         [plannedCandidate(wrongCoordinates)],
@@ -437,7 +437,7 @@ describe("Context evidence compilation snapshots", () => {
     const failed = fixture();
     failed.state.contextFailure = true;
     const failedStore = createStore(failed.state).store;
-    expect(
+    await expect(
       compileContextEvidence(input, {
         store: failedStore,
         retrieve: async () => ({
@@ -450,7 +450,7 @@ describe("Context evidence compilation snapshots", () => {
 
     const changedIndex = fixture();
     const changedIndexStore = createStore(changedIndex.state).store;
-    expect(
+    await expect(
       compileContextEvidence(input, {
         store: changedIndexStore,
         retrieve: async () => {
@@ -469,7 +469,7 @@ describe("Context evidence compilation snapshots", () => {
     const changedContext = fixture();
     const changedContextStore = createStore(changedContext.state).store;
     let mutated = false;
-    expect(
+    await expect(
       compileContextEvidence(input, {
         store: changedContextStore,
         retrieve: async () => ({

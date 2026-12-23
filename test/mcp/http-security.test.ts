@@ -67,7 +67,7 @@ describe("HTTP MCP startup policy", () => {
   test("fails closed for non-loopback or wildcard binding without every control", async () => {
     for (const host of ["0.0.0.0", "192.0.2.10", "::"]) {
       const security = new HttpMcpSecurity(resolveHttpGatewayConfig({ host }));
-      expect(security.initialize()).rejects.toThrow(
+      await expect(security.initialize()).rejects.toThrow(
         "requires tokenFile plus exact allowedHosts and allowedOrigins"
       );
     }
@@ -83,7 +83,7 @@ describe("HTTP MCP startup policy", () => {
         allowedOrigins: ["https://client.example.test"],
       })
     );
-    expect(security.initialize()).rejects.toThrow("exact Host values");
+    await expect(security.initialize()).rejects.toThrow("exact Host values");
   });
 
   test("creates an explicitly configured token file with restrictive permissions", async () => {
@@ -121,7 +121,7 @@ describe("HTTP MCP startup policy", () => {
         allowedOrigins: ["https://client.example.test"],
       })
     );
-    expect(security.initialize()).rejects.toThrow("0600 or stricter");
+    await expect(security.initialize()).rejects.toThrow("0600 or stricter");
   });
 });
 

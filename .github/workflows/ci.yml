@@ -94,9 +94,16 @@ jobs:
   test:
     needs: changes
     if: needs.changes.outputs.core == 'true'
+    name: test (${{ matrix.os }}, Bun ${{ matrix.bun }})
     strategy:
+      # Show which Bun version fails instead of cancelling the other one.
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+        bun: ${{ fromJSON(needs.changes.outputs.latest == 'true' && '["1.4.2","latest"]' || '["1.4.2"]') }}
+        include:
+          - os: ubuntu-latest
+            bun: 1.5.0
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
 
@@ -128,21 +135,32 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Select test runtime
+        if: matrix.bun != '1.4.2'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ matrix.bun }}
+
+      - name: Record test runtime
+        run: bun --version
+
+      # Releases build the clipper archive with the pinned Bun only.
       - name: Verify reproducible browser clipper package
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-latest' && matrix.bun == '1.4.2'
         run: bun run verify:clipper-package
 
       - name: Test installed browser clipper package
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-latest' && matrix.bun == '1.4.2'
         run: bun run test:package:clipper
 
       - name: Test
         # Explicit bash so GitHub adds -o pipefail; the TTY-workaround pipe
         # to cat otherwise swallows bun test's exit code (false-green CI).
-        # test:tmp-check runs bun test under a fresh TMPDIR and fails when
-        # the run leaves anything in it.
+        # test-tmp-check runs bun test under a fresh TMPDIR and fails when
+        # the run leaves anything in it. Call scripts directly here: inside
+        # `bun run`, `bun` is the pinned version from node_modules/.bin.
         shell: bash
-        run: bun run test:tmp-check | cat
+        run: bun scripts/test-tmp-check.ts | cat
         env:
           CI: "true"
 
@@ -150,11 +168,16 @@ jobs:
         run: bun scripts/package-smoke-model.ts
 
       - name: Test packed resident gateway
-        run: bun run test:package
+        run: bun scripts/package-smoke.ts
 
   test-windows:
     needs: changes
     if: needs.changes.outputs.windows == 'true'
+    name: test-windows (Bun ${{ matrix.bun }})
+    strategy:
+      fail-fast: false
+      matrix:
+        bun: ${{ fromJSON(needs.changes.outputs.latest == 'true' && '["1.4.2","latest"]' || '["1.4.2"]') }}
     runs-on: windows-latest
     # Normal run is 12-14 minutes; a hung test must not hold a runner for 6 hours.
     timeout-minutes: 25
@@ -184,6 +207,15 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      - name: Select test runtime
+        if: matrix.bun != '1.4.2'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ matrix.bun }}
+
+      - name: Record test runtime
+        run: bun --version
 
       - name: Test
         shell: cmd

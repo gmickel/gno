@@ -16,8 +16,6 @@ import {
 import { attachRetrievalTraceMetadata } from "../../core/retrieval-trace-session";
 import { normalizeStructuredQueryInput } from "../../core/structured-query";
 import {
-  metadataPredicateSchema,
-  METADATA_FILTER_DESCRIPTION,
   METADATA_COVERAGE_GUIDANCE,
   normalizeMetadataPredicate,
 } from "../../core/typed-metadata";
@@ -25,45 +23,7 @@ import { resolveModelUri } from "../../llm/registry";
 import { answerTraceTerminalStatus } from "../../pipeline/answer";
 import { createMcpModelPorts, type McpModelPortFactory } from "./context";
 import { normalizeTagFilters, runTool } from "./index";
-
-const queryModeSchema = z
-  .object({
-    mode: z.enum(["term", "intent", "hyde"]),
-    text: z.string().trim().min(1),
-  })
-  .strict();
-
-export const askInputSchema = z
-  .object({
-    query: z.string().trim().min(1),
-    projectHints: z.array(z.string()).max(16).optional(),
-    verify: z.literal(true),
-    collection: z.string().optional(),
-    limit: z.number().int().min(1).max(100).default(5),
-    minScore: z.number().min(0).max(1).optional(),
-    lang: z.string().optional(),
-    intent: z.string().optional(),
-    candidateLimit: z.number().int().min(1).max(100).optional(),
-    exclude: z.array(z.string()).optional(),
-    queryModes: z.array(queryModeSchema).optional(),
-    filter: metadataPredicateSchema
-      .optional()
-      .describe(METADATA_FILTER_DESCRIPTION),
-    tagsAll: z.array(z.string()).optional(),
-    tagsAny: z.array(z.string()).optional(),
-    since: z.string().optional(),
-    until: z.string().optional(),
-    categories: z.array(z.string()).optional(),
-    author: z.string().optional(),
-    graph: z.boolean().optional(),
-    noGraph: z.boolean().optional(),
-    noRerank: z.boolean().optional(),
-    explain: z.boolean().optional(),
-    maxAnswerTokens: z.number().int().positive().optional(),
-    contextBudgetTokens: z.number().int().positive().optional(),
-    contextBudgetBytes: z.number().int().positive().optional(),
-  })
-  .strict();
+import { askInputSchema } from "./input-schemas";
 
 type AskInput = z.infer<typeof askInputSchema>;
 

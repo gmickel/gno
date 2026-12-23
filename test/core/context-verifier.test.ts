@@ -305,7 +305,7 @@ describe("Context Capsule verifier", () => {
     const invalidEvidenceId = structuredClone(capsule);
     invalidEvidenceId.evidence[0]!.evidenceId = sha256Text("wrong-evidence-id");
     for (const invalid of [invalidBudget, invalidUri, invalidEvidenceId]) {
-      expect(
+      await expect(
         verifyContextCapsule(invalid, verifierDeps(store, capsule))
       ).rejects.toMatchObject({ name: "ContextCapsuleContractError" });
     }
@@ -319,7 +319,7 @@ describe("Context Capsule verifier", () => {
     harness.calls.snapshots = 0;
     const nfd = structuredClone(capsule);
     nfd.goal = "Cafe\u0301 decision owner";
-    expect(
+    await expect(
       verifyContextCapsule(nfd, verifierDeps(harness.store, capsule))
     ).rejects.toMatchObject({
       name: "ContextCapsuleContractError",
@@ -327,7 +327,7 @@ describe("Context Capsule verifier", () => {
     });
     const crlf = structuredClone(capsule);
     crlf.query = "decision\r\nowner";
-    expect(
+    await expect(
       verifyContextCapsule(crlf, verifierDeps(harness.store, capsule))
     ).rejects.toMatchObject({
       name: "ContextCapsuleContractError",
@@ -343,7 +343,7 @@ describe("Context Capsule verifier", () => {
       mutable.goal = "Cafe\u0301 decision owner";
       return originalGetContentBatch(hashes);
     };
-    expect(
+    await expect(
       verifyContextCapsule(mutable, verifierDeps(harness.store, mutable))
     ).rejects.toMatchObject({ code: "capsule_mutated_during_verify" });
   });
@@ -382,7 +382,7 @@ describe("Context Capsule verifier", () => {
       mutable.evidence[0]!.text = "Caf\u00e9 owns the decision.";
       return originalGetContentBatch(hashes);
     };
-    expect(
+    await expect(
       verifyContextCapsule(mutable, verifierDeps(harness.store, mutable))
     ).rejects.toMatchObject({ code: "capsule_mutated_during_verify" });
   });
@@ -393,7 +393,7 @@ describe("Context Capsule verifier", () => {
     const capsule = await capsuleFor(store, state);
     calls.snapshots = 0;
     state.mutateSnapshotAfter = 1;
-    expect(
+    await expect(
       verifyContextCapsule(capsule, verifierDeps(store, capsule))
     ).rejects.toMatchObject({ code: "index_changed_during_verify" });
   });
@@ -428,7 +428,7 @@ describe("Context Capsule verifier", () => {
     );
     calls.snapshots = 0;
 
-    expect(
+    await expect(
       verifyContextCapsule(active, verifierDeps(store, active))
     ).rejects.toMatchObject({ code: "tokenizer_unavailable" });
     expect(calls.snapshots).toBe(0);
@@ -437,7 +437,7 @@ describe("Context Capsule verifier", () => {
       ...active,
       budget: { ...active.budget, usedTokens: active.budget.usedTokens + 1 },
     };
-    expect(
+    await expect(
       verifyContextCapsule(tampered, {
         ...verifierDeps(store, active),
         countTokens: () => 17,

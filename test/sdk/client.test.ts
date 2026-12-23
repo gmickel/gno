@@ -187,7 +187,9 @@ describe("SDK client", () => {
   test("rejects hostile direct policy checks through the SDK", async () => {
     const revoked = Proxy.revocable({}, {});
     revoked.revoke();
-    expect(client.checkEgress(revoked.proxy as never)).rejects.toMatchObject({
+    await expect(
+      client.checkEgress(revoked.proxy as never)
+    ).rejects.toMatchObject({
       code: "VALIDATION",
       message: "Unreadable input object",
     });
@@ -198,13 +200,13 @@ describe("SDK client", () => {
       contentClass: "retrieval_trace",
     } as const;
     for (const collections of [[], ["fixtures", "fixtures"], ["missing"]]) {
-      expect(
+      await expect(
         client.checkEgress({ ...base, collections } as never)
       ).rejects.toMatchObject({
         code: "VALIDATION",
       });
     }
-    expect(
+    await expect(
       client.checkEgress({ ...base, collections: ["missing"] })
     ).rejects.toMatchObject({
       code: "VALIDATION",
@@ -220,11 +222,11 @@ describe("SDK client", () => {
   });
 
   test("rejects provided-empty Knowledge Delta selectors", async () => {
-    expect(client.changes({ collection: "   " })).rejects.toMatchObject({
+    await expect(client.changes({ collection: "   " })).rejects.toMatchObject({
       code: "VALIDATION",
       message: expect.stringContaining("collection"),
     });
-    expect(
+    await expect(
       client.diff("gno://fixtures/authentication.md", "")
     ).rejects.toMatchObject({
       code: "VALIDATION",
@@ -495,13 +497,13 @@ describe("SDK client", () => {
       });
       expect(labeled.result).toBe("inserted");
 
-      expect(
+      await expect(
         tracedClient.exportRetrievalTraces({ traceIds: [traceId!] })
       ).rejects.toThrow("Open retrieval traces cannot be exported");
 
       const deleted = await tracedClient.deleteRetrievalTrace(traceId!);
       expect(deleted.deleted).toBe(true);
-      expect(tracedClient.getRetrievalTrace(traceId!)).rejects.toThrow(
+      await expect(tracedClient.getRetrievalTrace(traceId!)).rejects.toThrow(
         "Retrieval trace not found"
       );
       try {
@@ -750,7 +752,7 @@ describe("SDK client", () => {
   });
 
   test("SDK runtime cannot bypass explicit apply confirmation", async () => {
-    expect(
+    await expect(
       client.renameNote({
         ref: "fixtures/authentication.md",
         name: "renamed.md",

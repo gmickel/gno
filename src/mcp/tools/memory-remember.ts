@@ -16,14 +16,13 @@ import { type RememberResult } from "../../core/memory";
 import { MEMORY_MAX_FACT_BYTES } from "../../core/memory-record";
 import { formatRequestReceiptLine } from "../../core/request-receipts";
 import { runTool, type ToolResult } from "./index";
+import { memoryScopesInputSchema, requestIdInputSchema } from "./input-schemas";
 import {
   createMcpMemoryService,
   type McpMemorySessionInfo,
-  memoryScopesInputSchema,
   resolveMcpMemoryIdentity,
   rethrowMemoryError,
 } from "./memory-shared";
-import { requestIdInputSchema } from "./request-status";
 
 export const REMEMBER_MCP_ANNOTATIONS = {
   readOnlyHint: false,

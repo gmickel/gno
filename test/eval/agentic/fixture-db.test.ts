@@ -82,7 +82,7 @@ describe("agentic corpus snapshot", () => {
     const corpusEntry = manifest.files.find((entry) => entry.kind === "corpus");
     if (!corpusEntry) throw new Error("corpus entry missing");
     await Bun.write(join(root, corpusEntry.path), "# Tampered\n");
-    expect(loadAgenticFixture(root)).rejects.toThrow("hash mismatch");
+    await expect(loadAgenticFixture(root)).rejects.toThrow("hash mismatch");
   });
 
   test("fails closed when an oracle evidence span is tampered", async () => {
@@ -107,7 +107,9 @@ describe("agentic corpus snapshot", () => {
       join(root, "manifest.json"),
       `${JSON.stringify(manifest, null, 2)}\n`
     );
-    expect(loadAgenticFixture(root)).rejects.toThrow("span hash mismatch");
+    await expect(loadAgenticFixture(root)).rejects.toThrow(
+      "span hash mismatch"
+    );
   });
 
   test("binds separate adapter indexes to one corpus fingerprint", async () => {

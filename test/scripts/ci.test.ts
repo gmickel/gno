@@ -143,6 +143,58 @@ describe("CI aggregate", () => {
   });
 });
 
+describe("Bun version matrix", () => {
+  interface Step {
+    if?: string;
+    run?: string;
+    uses?: string;
+    with?: Record<string, string>;
+  }
+  const readJobs = async () =>
+    (
+      Bun.YAML.parse(
+        await Bun.file(
+          new URL("../../.github/workflows/ci.yml", import.meta.url)
+        ).text()
+      ) as {
+        jobs: Record<
+          string,
+          { strategy?: { matrix: Record<string, unknown> }; steps: Step[] }
+        >;
+      }
+    ).jobs;
+
+  test("pull requests run the Linux suite on a pinned Bun 1.5", async () => {
+    const { test: suite } = await readJobs();
+    expect(suite?.strategy?.matrix.include).toEqual([
+      { os: "ubuntu-latest", bun: expect.stringMatching(/^1\.5\.\d+$/) },
+    ]);
+  });
+  test("steps on a selected Bun never go through a package script", async () => {
+    // `bun run` puts node_modules/.bin first, so the script would silently use
+    // the pinned Bun and the job would prove nothing about the selected one.
+    const jobs = Object.entries(await readJobs()).filter(
+      ([, job]) => job.strategy?.matrix.bun
+    );
+    expect(jobs.map(([name]) => name).sort()).toEqual([
+      "test",
+      "test-windows",
+      "watcher-cross-platform",
+    ]);
+    for (const [, { steps }] of jobs) {
+      const selected = steps.findIndex(
+        (step) => step.with?.["bun-version"] === "${{ matrix.bun }}"
+      );
+      expect(selected).toBeGreaterThan(-1);
+      const viaScript = steps
+        .slice(selected + 1)
+        .filter((step) => !step.if?.includes("matrix.bun == '1.4.2'"))
+        .filter((step) => /\bbun(?:x| run)\b/.test(step.run ?? ""));
+      expect(viaScript).toEqual([]);
+    }
+  });
+});
+
 describe("release and workflow safety", () => {
   test("desktop packaging excludes docs while retaining artifact inputs", async () => {
     const workflow = Bun.YAML.parse(

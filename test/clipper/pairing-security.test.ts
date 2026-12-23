@@ -385,7 +385,7 @@ describe("clipper body, rate, and concurrency bounds", () => {
     await Promise.resolve();
     expect(gate.active).toBe(1);
     expect(gate.queued).toBe(1);
-    expect(gate.acquire()).rejects.toThrow("queue is full");
+    await expect(gate.acquire()).rejects.toThrow("queue is full");
 
     releaseFirst();
     releaseFirst();
@@ -403,7 +403,7 @@ describe("clipper body, rate, and concurrency bounds", () => {
     const queued = gate.acquire(controller.signal);
     await Promise.resolve();
     controller.abort();
-    expect(queued).rejects.toThrow("aborted");
+    await expect(queued).rejects.toThrow("aborted");
     await queued.catch(() => undefined);
     expect(gate.queued).toBe(0);
     release();

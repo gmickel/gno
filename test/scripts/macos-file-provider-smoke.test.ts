@@ -228,16 +228,16 @@ describe("macos-file-provider-smoke refusals", () => {
         provider: "google",
         layout: "shared-drive",
       });
-      expect(resolveProviderRoot(sharedDrives, home)).rejects.toThrow(
+      await expect(resolveProviderRoot(sharedDrives, home)).rejects.toThrow(
         "expected an installed"
       );
-      expect(resolveProviderRoot(join(drive, "docs"), home)).rejects.toThrow(
-        "expected an installed"
-      );
+      await expect(
+        resolveProviderRoot(join(drive, "docs"), home)
+      ).rejects.toThrow("expected an installed");
 
       const escaped = join(sharedDrives, "Escape");
       await symlink(outside, escaped);
-      expect(resolveProviderRoot(escaped, home)).rejects.toThrow(
+      await expect(resolveProviderRoot(escaped, home)).rejects.toThrow(
         "symlink roots are refused"
       );
     } finally {
@@ -258,7 +258,7 @@ describe("macos-file-provider-smoke refusals", () => {
       await mkdir(join(elsewhere, "Team"), { recursive: true });
       await mkdir(account, { recursive: true });
       await symlink(elsewhere, join(account, "Shared drives"));
-      expect(
+      await expect(
         resolveProviderRoot(join(account, "Shared drives", "Team"), home)
       ).rejects.toThrow("immediate child of its installed Shared drives");
     } finally {
@@ -301,7 +301,7 @@ describe("macos-file-provider-smoke refusals", () => {
 
       const escaped = join(domain, "library-escape");
       await symlink(outside, escaped);
-      expect(resolveProviderRoot(escaped, home)).rejects.toThrow(
+      await expect(resolveProviderRoot(escaped, home)).rejects.toThrow(
         "symlink roots are refused"
       );
     } finally {
@@ -320,7 +320,7 @@ describe("macos-file-provider-smoke refusals", () => {
       );
       const library = join(domain, "library-a");
       await mkdir(library, { recursive: true });
-      expect(
+      await expect(
         resolveProviderRoot(`${domain}/unused/../library-a`, home)
       ).rejects.toThrow("traversal segments are refused");
     } finally {
@@ -338,13 +338,13 @@ describe("macos-file-provider-smoke refusals", () => {
         "OneDrive-SharedLibraries-tenant"
       );
       await mkdir(domain, { recursive: true });
-      expect(
+      await expect(
         resolveProviderRoot(join(domain, "missing-lib"), home)
       ).rejects.toThrow("does not exist");
 
       const fileRoot = join(domain, "library-file");
       await Bun.write(fileRoot, "not-a-dir");
-      expect(resolveProviderRoot(fileRoot, home)).rejects.toThrow(
+      await expect(resolveProviderRoot(fileRoot, home)).rejects.toThrow(
         "must be a directory"
       );
     } finally {
