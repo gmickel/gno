@@ -221,7 +221,7 @@
           },
           "droppable": {
             "type": "boolean",
-            "description": "`gno vec drop` accepts it; never the partition this runtime's retrieval uses"
+            "description": "`gno vec drop` accepts it: a shadow or a replaced active partition; never the one this runtime's retrieval uses"
           },
           "owners": {
             "type": "integer",

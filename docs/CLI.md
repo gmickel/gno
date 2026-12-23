@@ -2421,7 +2421,8 @@ what this runtime reads (a partition, lexical retrieval only with the reason,
 or not resolved yet: run a query or `gno embed`), then every partition with its
 state, chunk count, provenance (for example `CUDA, Bun 1.4.2`) and the runtimes
 that read it, and a `gno vec drop` hint for each shadow partition (legacy
-shadows included) this runtime does not read. JSON output carries `vectorRuntime` and
+shadows included) this runtime does not read and each active partition that a
+newer one has replaced. JSON output carries `vectorRuntime` and
 `vectorPartitions`. Until this runtime has resolved, counts fall back to the
 activated runtime-independent partition.
 
@@ -2539,7 +2540,7 @@ Vector index maintenance. Use when vector search returns empty despite embedding
 ```bash
 gno vec sync      # Sync the vec0 index with the stored vectors
 gno vec rebuild   # Full rebuild of the vec0 index
-gno vec drop 9a8b7c6d5e4f   # Drop an abandoned shadow partition
+gno vec drop 9a8b7c6d5e4f   # Drop an abandoned or replaced partition
 gno vec export -c docs -o docs.gnovec   # Export finished vectors for another machine
 gno vec gc --dry-run        # Report stored vectors no active document can use
 gno vec gc                  # Remove them
@@ -2551,9 +2552,11 @@ gno vec prune --vacuum      # Prune and run in-place SQLite VACUUM to shrink the
 - `sync` - Fast incremental sync of both the float32 (`vec_v1_*`) and binary coarse (`vec_v2_*`) mirrors from stored vectors without re-embedding; runs the build-time recall self-check when the partition is above the exact cost budget
 - `rebuild` - Full rebuild of the vector mirrors from stored vectors without re-embedding and re-runs the build-time recall self-check when eligible
 - `drop <partition>` - Remove an abandoned shadow vector partition (legacy
-  shadows included) that this runtime's retrieval does not read (id prefix of
-  at least 8 characters from `gno status`) with its vectors. Status prints the
-  hint for exactly the partitions drop accepts. Active partitions, legacy ones
+  shadows included) or a replaced active one that this runtime's retrieval does
+  not read (id prefix of at least 8 characters from `gno status`) with its
+  vectors. A partition is replaced once you embedded everything again after the
+  model file or a vector-defining setting changed. Status prints the hint for
+  exactly the partitions drop accepts. Other active partitions, legacy ones
   included, are refused: another runtime may read them, and an active legacy
   partition may hold the only copy of the vectors until its one-time re-key.
 - `export` - Write the finished vectors of the named collections (`-c`,

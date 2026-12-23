@@ -58,7 +58,12 @@ function vectorFor(text: string, skew: number): number[] {
 }
 
 /** Deterministic port; `skew` simulates a runtime that is not measurably equal. */
-function port(runtime: string, skew = 0, contextSize = 512) {
+function port(
+  runtime: string,
+  skew = 0,
+  contextSize = 512,
+  weights = "weights-v1"
+) {
   const calls: string[] = [];
   const embedPort: EmbeddingPort = {
     modelUri: MODEL,
@@ -67,7 +72,7 @@ function port(runtime: string, skew = 0, contextSize = 512) {
     getIdentity: () => ({
       contextSize,
       truncationPolicy: "truncate-tail-v1",
-      modelFingerprint: "weights-v1",
+      modelFingerprint: weights,
       runtimeFingerprint: runtime,
       runtimeLabel: `${runtime} label`,
     }),
@@ -468,6 +473,107 @@ test("status reports the retrieval partition with a shadow present; dropping it 
     (await dropVectorPartition(f.db, shadow.partitionId.slice(0, 12))).ok
   ).toBe(true);
   expect(await f.status()).toEqual(before);
+});
+
+const partitionOf = (embedPort: EmbeddingPort) =>
+  identityPartitionId(embeddingPartitionIdentity(embedPort)!);
+
+/** Partition ids the status text offers to drop. */
+const offered = (db: ReturnType<SqliteAdapter["getRawDb"]>) => {
+  const partitions = listVectorPartitions(db, MODEL);
+  const lines = formatVectorPartitionLines(partitions).join("\n");
+  return partitions
+    .filter((p) => lines.includes(`gno vec drop ${p.id.slice(0, 12)}`))
+    .map((p) => p.id);
+};
+
+/** Keep a caller's record under another key, as another Bun version leaves it. */
+const keepRecordAs = (
+  db: ReturnType<SqliteAdapter["getRawDb"]>,
+  caller: string
+) =>
+  db.run(
+    `INSERT INTO vector_runtime_callers (caller, runtime, label, identity)
+    SELECT ?, runtime, label, identity FROM vector_runtime_callers`,
+    [caller]
+  );
+
+test("the partition of a replaced model file can be dropped, also with an old reader on record", async () => {
+  const f = await fixture();
+  const damaged = port("runtime-a", 1, 512, "weights-damaged");
+  const repaired = port("runtime-a");
+  expect((await f.embed(damaged.embedPort)).ok).toBe(true);
+  keepRecordAs(f.db, "retired-bun");
+  const old = partitionOf(damaged.embedPort);
+  expect(offered(f.db)).toEqual([]);
+
+  // Not before the new partition is complete.
+  await resolveRuntimePartition(
+    f.db,
+    repaired.embedPort,
+    embeddingPartitionIdentity(repaired.embedPort)!
+  );
+  expect(offered(f.db)).toEqual([]);
+  expect((await dropVectorPartition(f.db, old)).ok).toBe(false);
+
+  expect((await f.embed(repaired.embedPort, true)).ok).toBe(true);
+  expect(offered(f.db)).toEqual([old]);
+  const before = await f.status();
+  expect((await dropVectorPartition(f.db, old)).ok).toBe(true);
+  expect(partitionIds(f.db)).toEqual([partitionOf(repaired.embedPort)]);
+  expect(
+    f.db
+      .query("SELECT name FROM sqlite_master WHERE name LIKE ?")
+      .all(`%${old}%`)
+  ).toEqual([]);
+  expect((await f.status()).embeddingBacklog).toBe(before.embeddingBacklog);
+  expect(
+    (await resolveVectorSearchIdentity(repaired.embedPort, f.index)).identity
+  ).toEqual(embeddingPartitionIdentity(repaired.embedPort));
+});
+
+test("a runtime that last read the old model file is not offered the new partition", async () => {
+  const f = await fixture();
+  const damaged = port("runtime-a", 1, 512, "weights-damaged");
+  const repaired = port("runtime-a");
+  expect((await f.embed(damaged.embedPort)).ok).toBe(true);
+  expect((await f.embed(repaired.embedPort, true)).ok).toBe(true);
+  // The caller's record names the damaged file again.
+  await resolveVectorSearchIdentity(damaged.embedPort, f.index);
+  expect(offered(f.db)).toEqual([]);
+  expect(
+    (await dropVectorPartition(f.db, partitionOf(repaired.embedPort))).ok
+  ).toBe(false);
+});
+
+test("a second configuration of the same model file keeps its partition", async () => {
+  const f = await fixture();
+  const narrow = port("runtime-a");
+  const wider = port("runtime-a", 0, 1024);
+  expect((await f.embed(narrow.embedPort)).ok).toBe(true);
+  keepRecordAs(f.db, "process-with-another-context-size");
+  expect((await f.embed(wider.embedPort, true)).ok).toBe(true);
+  expect(offered(f.db)).toEqual([]);
+  expect(
+    (await dropVectorPartition(f.db, partitionOf(narrow.embedPort))).ok
+  ).toBe(false);
+});
+
+test("a configuration last seen with another model file keeps its partition after a rollback", async () => {
+  const f = await fixture();
+  const narrow = port("runtime-a");
+  expect((await f.embed(narrow.embedPort)).ok).toBe(true);
+  // That configuration ran once more while another model file was in place.
+  const other = port("runtime-a", 0, 512, "weights-v2");
+  await resolveVectorSearchIdentity(other.embedPort, f.index);
+  keepRecordAs(f.db, "process-with-another-context-size");
+  // The first file is back, and this configuration embeds with it.
+  const wider = port("runtime-a", 0, 1024);
+  expect((await f.embed(wider.embedPort, true)).ok).toBe(true);
+  expect(offered(f.db)).toEqual([]);
+  expect(
+    (await dropVectorPartition(f.db, partitionOf(narrow.embedPort))).ok
+  ).toBe(false);
 });
 
 /** Pre-fn-184 partitions were keyed on weights plus runtime. */

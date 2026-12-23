@@ -1,6 +1,8 @@
 /** Read-only coverage of persisted variant authority; never initializes models. */
 import type { Database } from "bun:sqlite";
 
+import type { VectorVariantIdentity } from "./types";
+
 import { getEmbeddingFingerprint } from "../../embed/fingerprint";
 import { formatDocForEmbedding } from "../../pipeline/contextual";
 import { provenOwners, vectorProofKey } from "./proof-cache";
@@ -21,6 +23,7 @@ import {
   embeddingInputHash,
   loadSqliteVec,
   SELECTED_VECTOR_PARTITION_PREFIX,
+  vectorVariantFingerprint,
 } from "./variants";
 
 interface Partition {
@@ -34,6 +37,7 @@ interface Partition {
   legacy: number;
   provenance: string | null;
   fork: string | null;
+  base_fingerprint: string | null;
 }
 
 export interface VectorPartitionStatus {
@@ -48,7 +52,10 @@ export interface VectorPartitionStatus {
    * queries use (see `vectorRuntime`); status counts use it.
    */
   retrieval: boolean;
-  /** `gno vec drop` accepts it: a shadow partition this runtime does not read. */
+  /**
+   * `gno vec drop` accepts it: a shadow partition this runtime does not read,
+   * or an active one the partition this runtime reads has replaced.
+   */
   droppable: boolean;
   /** Current document chunks bound to this partition. */
   owners: number;
@@ -188,7 +195,7 @@ function readPartitions(db: Database, model: string | null): Partition[] {
   return db
     .query<Partition, [string | null, string | null]>(`
       SELECT partition_id, version, model, fingerprint, dimensions, state,
-        activated_epoch, legacy, provenance, fork
+        activated_epoch, legacy, provenance, fork, base_fingerprint
       FROM vector_partitions WHERE (? IS NULL OR model = ?)
       ORDER BY model, partition_id
     `)
@@ -217,6 +224,46 @@ function hasPartitionTable(db: Database): boolean {
     .get();
 }
 
+/**
+ * Whether the partition this runtime reads has replaced an active `p`: it was
+ * activated later under another model file or input format, and no recorded
+ * caller would read `p` with the current model file. The file a record names
+ * may be outdated, but every caller loads the current one, because workers
+ * check the file on every request. Forks and partitions awaiting their re-key
+ * are never replaced.
+ */
+function replaced(
+  db: Database,
+  p: Partition,
+  current: Partition | undefined
+): boolean {
+  if (
+    !current ||
+    !activated(current) ||
+    p.legacy ||
+    current.legacy ||
+    p.base_fingerprint === current.base_fingerprint ||
+    p.activated_epoch! >= current.activated_epoch!
+  )
+    return false;
+  const caller = recordedRuntimeCaller(db, p.model);
+  if (!caller) return false;
+  const { modelFingerprint } = caller.identity;
+  return !db
+    .query<{ identity: string }, []>(
+      "SELECT identity FROM vector_runtime_callers"
+    )
+    .all()
+    .map((row) => JSON.parse(row.identity) as VectorVariantIdentity)
+    .some(
+      (reader) =>
+        reader.model === p.model &&
+        reader.dimensions === p.dimensions &&
+        vectorVariantFingerprint({ ...reader, modelFingerprint }) ===
+          p.base_fingerprint
+    );
+}
+
 /** Every partition with its state, owners and provenance (R4). */
 export function listVectorPartitions(
   db: Database,
@@ -225,11 +272,13 @@ export function listVectorPartitions(
   return db.transaction(() => {
     if (!hasPartitionTable(db)) return [];
     const partitions = readPartitions(db, model ?? null);
-    const retrieval = new Set<string>();
+    const retrieval = new Map<string, Partition>();
     for (const name of new Set(partitions.map((p) => p.model))) {
       const { partition } = vectorRuntimeStatus(db, name);
-      if (partition) retrieval.add(partition);
+      const current = partitions.find((p) => p.partition_id === partition);
+      if (current) retrieval.set(name, current);
     }
+    const isRetrieval = (p: Partition) => retrieval.get(p.model) === p;
     const runtimes = db.prepare<{ label: string }, [string, string]>(
       "SELECT DISTINCT label FROM vector_runtime_verdicts WHERE partition_id = ? AND verdict = ? ORDER BY label"
     );
@@ -241,11 +290,14 @@ export function listVectorPartitions(
         dimensions: p.dimensions,
         state: activated(p) ? "active" : "shadow",
         legacy: p.legacy === 1,
-        retrieval: retrieval.has(p.partition_id),
-        // Shadows only (legacy shadows included). An activated partition may be
-        // another runtime's retrieval partition, or a legacy one awaiting its
-        // measured re-key: possibly the only copy of its vectors.
-        droppable: !retrieval.has(p.partition_id) && !activated(p),
+        retrieval: isRetrieval(p),
+        // Shadows (legacy shadows included) and replaced partitions. Any other
+        // activated partition may be another runtime's retrieval partition, or
+        // a legacy one awaiting its measured re-key: possibly the only copy of
+        // its vectors.
+        droppable:
+          !isRetrieval(p) &&
+          (!activated(p) || replaced(db, p, retrieval.get(p.model))),
         owners: currentOwnerCount(db, p.partition_id),
         provenance:
           p.provenance ??
@@ -518,9 +570,9 @@ type DropResult =
   | { ok: false; error: string };
 
 /**
- * Remove an abandoned shadow partition (legacy included) this caller's retrieval does
- * not use, with its vectors, owners and verdicts. Status prints its hint for
- * exactly the same `droppable` partitions.
+ * Remove an abandoned shadow partition (legacy included) or a replaced active one
+ * that this caller's retrieval does not use, with its vectors, owners and
+ * verdicts. Status prints its hint for exactly the same `droppable` partitions.
  */
 export async function dropVectorPartition(
   db: Database,

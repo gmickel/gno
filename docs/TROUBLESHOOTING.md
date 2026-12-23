@@ -1066,14 +1066,14 @@ Existing indexes are re-keyed once, on first contact after upgrading: the most
 complete partition that passes the check becomes the runtime-independent
 partition without re-embedding, and the others stay as `shadow`. If two
 partitions are equally complete, nothing is re-keyed; status and embed report
-the ambiguity. Active partitions are never dropped, so continue with
+the ambiguity. Neither can be dropped at that point, so continue with
 `gno embed --new-partition`: once the new runtime-independent partition
 activates, the pre-upgrade partitions become shadows you can drop.
 
 `gno status` reports against the partition this runtime's queries read and
 lists every other partition with its state, chunk count, provenance and
 readers, so an incomplete shadow partition never looks like lost embeddings.
-Status cannot load a model, so every query and embed records the identity it resolved under a key of its runtime (Bun and binding version, platform, the model URI and the `GNO_LLAMA_GPU`, `NODE_LLAMA_CPP_GPU`, `GNO_EMBED_*` settings). Status looks that record up for its own process and applies the same selection rule retrieval uses, so the partition it marks is the one this runtime's queries read. Remove an abandoned shadow partition with its id
+Status cannot load a model, so every query and embed records the identity it resolved under a key of its runtime (Bun and binding version, platform, the model URI and the `GNO_LLAMA_GPU`, `NODE_LLAMA_CPP_GPU`, `GNO_EMBED_*` settings). Status looks that record up for its own process and applies the same selection rule retrieval uses, so the partition it marks is the one this runtime's queries read. Remove an abandoned or replaced partition with its id
 prefix from status:
 
 ```bash
@@ -1082,8 +1082,11 @@ gno vec drop 9a8b7c6d5e4f
 ```
 
 `gno vec drop` accepts exactly the partitions status offers a drop hint for:
-shadow partitions (legacy shadows included) this runtime does not read. Active
-partitions, legacy ones included, are refused: another runtime may read them,
+shadow partitions (legacy shadows included) this runtime does not read, and
+active partitions that a newer one has replaced. A partition is replaced when
+the model file or a vector-defining setting changed, `gno embed --new-partition`
+has finished, and no other configuration of the current model has used the old
+partition. Other active partitions are refused: another runtime may read them,
 and an active legacy partition may be the only copy until its one-time re-key.
 
 `gno vsearch` has no lexical fallback: from a runtime without a usable
@@ -1145,9 +1148,8 @@ gno models verify
 ```
 
 For a damaged embedding model, download it again and re-embed. Once
-that finishes, searches use the new vectors. The old ones stay in the index and
-take up disk space: `gno vec drop` refuses their partition, because it still
-counts as active.
+that finishes, searches use the new vectors. The old ones stay in the index until you drop
+them; `gno status` then shows the command.
 
 ```bash
 gno models pull --embed --force

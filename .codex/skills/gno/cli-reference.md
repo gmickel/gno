@@ -971,7 +971,7 @@ Vector index maintenance. Use when `gno similar` returns empty despite embedding
 ```bash
 gno vec sync               # Incremental sync of float32 (v1) and bit coarse (v2) mirrors + recall self-check
 gno vec rebuild            # Full rebuild of v1 and v2 mirrors from stored vectors (no re-embedding)
-gno vec drop <partition>   # Drop an abandoned shadow partition (id prefix from gno status)
+gno vec drop <partition>   # Drop an abandoned or replaced partition (id prefix from gno status)
 gno vec gc [--dry-run]     # Remove stored vectors no active document can use (all partitions)
 gno vec gc --strict        # Also remove vectors only identical unembedded content keeps (keyword-only collections)
 gno vec export -c <name> -o <file>.gnovec   # Vectors for another machine (read-only; treat the file like the notes)
