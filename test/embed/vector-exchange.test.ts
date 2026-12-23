@@ -70,9 +70,10 @@ test("a silent source is given up", async () => {
 });
 
 test("replies that are not vector exports are refused", async () => {
+  const brace = REPLY.indexOf("{");
   const header = (value: unknown) =>
     Buffer.concat([
-      REPLY.subarray(0, REPLY.indexOf("{")),
+      REPLY.subarray(0, brace),
       Buffer.from(`${JSON.stringify(value)}\n`),
     ]);
   for (const [bytes, reason] of [
@@ -82,7 +83,10 @@ test("replies that are not vector exports are refused", async () => {
       header({ version: 1, partition: { ...PARTITION, dimensions: -1 } }),
       "malformed",
     ],
-    [Buffer.from(REPLY.toString("latin1").replace("{", "")), "malformed"],
+    [
+      Buffer.concat([REPLY.subarray(0, brace), REPLY.subarray(brace + 1)]),
+      "malformed",
+    ],
   ] as const)
     expect(await failure(reader(bytes, 64 * 1024))).toContain(reason);
 });
