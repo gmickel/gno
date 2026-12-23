@@ -442,7 +442,9 @@ async function fetchFrom(
   const { deps, store, db, wanted } = state;
   const hashes = [...wanted.keys()].sort();
   const key = checkedKey(store.partitionId, source.name);
+  // A file can be replaced under the same name, so it never stays trusted.
   let trusted =
+    source.kind === "ssh" &&
     hashes.length <= RECHECK_ABOVE &&
     db.query("SELECT 1 FROM schema_meta WHERE key = ?").get(key) !== null;
   const open =

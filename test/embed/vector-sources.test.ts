@@ -594,7 +594,23 @@ test("an exported file holds no text or names and imports elsewhere", async () =
 
   useMachine("here");
   expect(await pass([file])).toMatchObject({ fetched: NOTES, embedded: 1 });
-});
+
+  // Another file under the same name is checked again, however few it adds.
+  for (const machine of ["peer", "here"] as const) {
+    useMachine(machine);
+    await Bun.write(
+      join(root, machine, "notes/note-0.md"),
+      "# Edited\n\nNew body.\n"
+    );
+    expect((await cli("update")).code).toBe(0);
+    if (machine === "here") continue;
+    await pass([], { port: { salt: "damaged" } });
+    await cli("vec", "export", "-c", "peer-notes", "-o", file);
+  }
+  const replaced = await pass([file]);
+  expect(replaced).toMatchObject({ fetched: 0, embedded: 1 });
+  expect(replaced.sources?.[0]?.error).toContain("do not match");
+}, 30_000);
 
 test("a damaged or missing file is reported and the notes are embedded here", async () => {
   const text = join(root, "text.gnovec");

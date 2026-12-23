@@ -1264,10 +1264,10 @@ ignored.
 A source is used only when its partition id equals the local one (model weights,
 formatter, dimensions, context size, truncation policy). Each received vector
 must belong to a requested hash and have finite values and a non-zero length. On
-the first use of a source for a partition, and whenever more than 1,000 vectors
-are requested, 8 random vectors of the first page received are recomputed
-locally; one below cosine 0.99 rejects the source before anything from it is
-stored.
+the first use of a host for a partition, for every file, and whenever more than
+1,000 vectors are requested, 8 random vectors of the first page received are
+recomputed locally; one below cosine 0.99 rejects the source before anything from
+it is stored.
 
 Vectors are stored and bound to their documents in transactions of 500 (64 in
 background embedding). A chunk that changed during the transfer does not get the

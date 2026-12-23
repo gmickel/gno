@@ -28,7 +28,7 @@ gno embed --from ./docs.gnovec             # a file made with `gno vec export`
 ### Correctness
 
 - **R6:** A source is used only when its partition id equals the local one. That id covers model weights, formatter, dimensions, context size and truncation. Otherwise nothing is stored from it, and the message states what differs where that is known: model, dimensions, or the model file's checksum.
-- **R7:** Every received vector must match a requested hash and have the right dimensions, finite values and a non-zero length. The first time a source is used for a partition, and on any fetch of more than 1,000 vectors, 8 random received vectors are embedded locally before anything from that source is stored. One below cosine 0.99 rejects the source.
+- **R7:** Every received vector must match a requested hash and have the right dimensions, finite values and a non-zero length. The first time a host is used for a partition, for every file, and on any fetch of more than 1,000 vectors, 8 random received vectors are embedded locally before anything from that source is stored. One below cosine 0.99 rejects the source.
 - **R8:** Vectors are stored through the existing batch write, bound to their documents in the same transaction. A document that changed during the fetch does not get the old vector. An interrupted fetch keeps its committed batches, and the next run requests only the rest.
 - **R9:** After a complete fetch, search returns the same top 10 as on the source for the same notes and a fixed query set, apart from differences that computing the vectors locally would also produce.
 

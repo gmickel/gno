@@ -97,8 +97,8 @@ GNO uses a source only when both machines embed identically: the same model file
 dimensions, context size and text format. Otherwise it says what differs and
 embeds here.
 
-The first time you use a source, and whenever more than 1,000 vectors are needed,
-GNO computes eight of them itself and compares. If one does not match, it rejects
+The first time you use a machine, for every file, and whenever more than 1,000
+vectors are needed, GNO computes eight of them itself and compares. If one does not match, it rejects
 the source and stores nothing from it.
 
 An interrupted transfer keeps what already arrived. The next run asks only for the
