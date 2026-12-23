@@ -427,7 +427,10 @@ async function storeVectors(
     });
     if (outcome.deferred) return false;
     state.fetched += outcome.embedded;
-    // Chunks that were edited or could not be written are embedded here.
+    // What was not stored stays wanted, for the next source or this machine.
+    if (outcome.errors || outcome.contentionErrors)
+      throw new Error("its vectors could not be stored in this index");
+    // Chunks that were edited meanwhile are embedded here.
     for (const hash of page) state.wanted.delete(hash);
     await Bun.sleep(0);
   }
@@ -577,7 +580,9 @@ export async function embedWithSources(
     }
     sources.onFinished?.(receipt);
   }
-  const fields = { fetched: state.fetched, sources: receipts };
+  const fields = receipts.length
+    ? { fetched: state.fetched, sources: receipts }
+    : {};
   const unfinished = { errors: 0, contentionErrors: 0, ...fields };
   if (state.deferred) return ok({ embedded: 0, deferred: true, ...unfinished });
   if (sources.fetchOnly) {

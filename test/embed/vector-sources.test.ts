@@ -573,6 +573,48 @@ sshTest(
   30_000
 );
 
+sshTest("a receipt names only sources that were asked", async () => {
+  // The only source is still in its pause.
+  const paused = await pass(["down"], {
+    sources: { retryAt: new Map([["down", Date.now() + 60_000]]) },
+  });
+  expect(paused).toMatchObject({ embedded: NOTES + 1 });
+  expect(paused.sources).toBeUndefined();
+
+  // Every pending chunk has a stored vector already.
+  await withStore(async (store) => {
+    store.getRawDb().run("DELETE FROM vector_owners");
+  });
+  const rebound = await pass(["peer"]);
+  expect(rebound).toMatchObject({ embedded: NOTES + 1, computed: 0 });
+  expect(rebound.sources).toBeUndefined();
+  expect(await connections()).toEqual([]);
+});
+
+sshTest(
+  "vectors that cannot be stored are reported and stay wanted",
+  async () => {
+    const file = join(root, "peer.gnovec");
+    useMachine("peer");
+    await cli("vec", "export", "-c", "peer-notes", "-o", file);
+    useMachine("here");
+    const result = await pass(["peer", file], {
+      sources: { fetchOnly: true },
+      onEmbed: (store) =>
+        store.getRawDb()
+          .run(`CREATE TRIGGER IF NOT EXISTS full BEFORE INSERT ON vector_variants
+              BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END`),
+    });
+    expect(result).toMatchObject({ fetched: 0, embedded: 0, vectors: 0 });
+    expect(result.sources).toHaveLength(2);
+    for (const receipt of result.sources ?? [])
+      expect(receipt).toMatchObject({
+        requested: NOTES + 1,
+        error: "its vectors could not be stored in this index",
+      });
+  }
+);
+
 test("an exported file holds no text or names and imports elsewhere", async () => {
   useMachine("peer");
   const file = join(root, "peer.gnovec");
