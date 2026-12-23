@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `gno vec drop` also accepts an active partition that a newer one has replaced, for example after you downloaded a damaged embedding model again and ran `gno embed --new-partition`. `gno status` shows the command. Previously those old vectors could not be removed on their own.
 - `gno models pull --force` keeps the cached model until the new download has been checked. `gno models pull` no longer downloads in offline mode.
 
 ### Fixed

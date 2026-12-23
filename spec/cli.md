@@ -3412,8 +3412,9 @@ content, asset descriptors, source references, nor raster bytes.
 
 ### gno vec drop
 
-Drop an abandoned shadow vector partition (legacy shadows included) the calling runtime's
-retrieval does not read, with its vectors, owners and runtime verdicts.
+Drop an abandoned shadow vector partition (legacy shadows included) or a replaced
+active one the calling runtime's retrieval does not read, with its vectors, owners
+and runtime verdicts.
 
 **Synopsis:**
 
@@ -3423,8 +3424,11 @@ gno vec drop <partition> [--json] [--lock-wait <duration>] [--no-wait]
 
 `<partition>` is an id prefix of at least 8 characters from `gno status`
 (`vectorPartitions[].id`). Only partitions with `droppable: true` are accepted:
-shadow partitions this runtime does not read; every active partition, legacy
-included, is refused. JSON output is
+shadow partitions this runtime does not read, and replaced active partitions. An
+active partition is replaced when the partition this runtime reads was activated
+later under another model file or input format, and no recorded caller uses the
+old partition with the current model file. Every other active partition is
+refused, legacy and separate runtime partitions included. JSON output is
 `{"dropped": <vectorPartitions item>}`.
 
 **Exit Codes:**

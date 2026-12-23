@@ -394,7 +394,7 @@ export type VecDropResult =
   | { success: false; error: string };
 
 /**
- * Drop an abandoned vector partition (shadow or legacy). Active partitions
+ * Drop an abandoned (shadow or legacy) or replaced vector partition. Partitions
  * that retrieval uses are refused.
  */
 export async function vecDrop(
