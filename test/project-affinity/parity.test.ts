@@ -17,13 +17,13 @@ import {
   resolveRemoteProjectAffinity,
 } from "../../src/core/project-affinity-surface";
 import { Mutex, type ToolContext } from "../../src/mcp/context";
-import { askInputSchema } from "../../src/mcp/tools/ask";
 import {
   queryDiagnoseInputSchema,
   queryInputSchema,
   searchInputSchema,
   vsearchInputSchema,
 } from "../../src/mcp/tools/index";
+import { askInputSchema } from "../../src/mcp/tools/input-schemas";
 import { handleQueryDiagnose } from "../../src/mcp/tools/query";
 import { handleSearch } from "../../src/mcp/tools/search";
 import { safeRm } from "../helpers/cleanup";

@@ -18,10 +18,10 @@ import {
   type RecallResult,
 } from "../../core/memory";
 import { runTool, type ToolResult } from "./index";
+import { memoryScopesInputSchema } from "./input-schemas";
 import {
   createMcpMemoryService,
   type McpMemorySessionInfo,
-  memoryScopesInputSchema,
   resolveMcpMemoryIdentity,
   rethrowMemoryError,
 } from "./memory-shared";

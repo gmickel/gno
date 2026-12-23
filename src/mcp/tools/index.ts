@@ -58,7 +58,7 @@ import {
   rejectUnknownKeys,
 } from "../tool-profile";
 import { handleAddCollection } from "./add-collection";
-import { askInputSchema, handleAsk } from "./ask";
+import { handleAsk } from "./ask";
 import { AUDIT_MCP_ANNOTATIONS, auditInputSchema, handleAudit } from "./audit";
 import { handleCapture } from "./capture";
 import {
@@ -96,6 +96,7 @@ import {
 import { handleEmbed } from "./embed";
 import { handleGet } from "./get";
 import { handleIndex } from "./index-cmd";
+import { askInputSchema, requestIdInputSchema } from "./input-schemas";
 import { handleJobStatus } from "./job-status";
 import {
   handleBacklinks,
@@ -125,7 +126,6 @@ import { handleRemoveCollection } from "./remove-collection";
 import {
   handleRequestStatus,
   REQUEST_STATUS_MCP_ANNOTATIONS,
-  requestIdInputSchema,
   requestStatusInputSchema,
 } from "./request-status";
 import { handleSearch } from "./search";

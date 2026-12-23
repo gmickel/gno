@@ -1,15 +1,13 @@
 /**
  * Helpers shared by the MCP gno_recall / gno_remember tools: identity
- * mapping from the server session, service construction, error rethrow in
- * the shape runTool parses, and the common scopes input schema.
+ * mapping from the server session, service construction, and error rethrow in
+ * the shape runTool parses.
  *
  * The service owns the shared write lease; this module never touches
  * `ctx.writeLockPath` beyond naming the lease file for the service.
  *
  * @module src/mcp/tools/memory-shared
  */
-
-import { z } from "zod";
 
 import type { ToolContext } from "../server";
 
@@ -18,7 +16,6 @@ import {
   type MemoryIdentity,
   MemoryService,
 } from "../../core/memory";
-import { MEMORY_MAX_SCOPES } from "../../core/memory-record";
 import { requestLedgerPath } from "../../core/request-receipts";
 import { mcpRequestNamespace, rethrowRequestError } from "./request-status";
 
@@ -34,14 +31,6 @@ export interface McpMemorySessionInfo {
   /** Opaque per-caller identity the HTTP boundary derived (`ctx.getRequestIdentity`); absent on stdio. */
   requestIdentity?: string;
 }
-
-export const memoryScopesInputSchema = z
-  .array(z.string().trim().min(1))
-  .min(1, "At least one explicit scope is required")
-  .max(MEMORY_MAX_SCOPES)
-  .describe(
-    `Explicit scopes (1-${MEMORY_MAX_SCOPES}, e.g. "project:gno"). Visibility is any-intersection; there is no implicit global scope`
-  );
 
 /**
  * Map the MCP server session to the core identity contract.

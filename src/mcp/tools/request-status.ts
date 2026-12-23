@@ -25,12 +25,6 @@ export const REQUEST_STATUS_MCP_ANNOTATIONS = {
   openWorldHint: false,
 } as const;
 
-export const requestIdInputSchema = z
-  .string()
-  .describe(
-    "Optional caller request ID (1-128 of A-Z a-z 0-9 . _ : -). Reuse the same ID when retrying the same write after a lost response; a new intent needs a new ID"
-  );
-
 export const requestStatusInputSchema = z.object({
   requestId: z
     .string()

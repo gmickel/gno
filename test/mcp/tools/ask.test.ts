@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { askInputSchema } from "../../../src/mcp/tools/ask";
 import {
   MCP_TOOL_DESCRIPTIONS,
   MCP_WRITE_TOOL_NAMES,
 } from "../../../src/mcp/tools/index";
+import { askInputSchema } from "../../../src/mcp/tools/input-schemas";
 
 describe("gno_ask schema", () => {
   test("requires explicit verified synthesis and applies the shared limit", () => {
