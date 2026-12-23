@@ -7,11 +7,16 @@
 
 import type { Database } from "bun:sqlite";
 
+import type { EmbedSourceConfig } from "../config/embed-sources";
 import type { EmbeddingPort } from "../llm/types";
 import type { VectorIndexPort } from "../store/vector";
 import type { BackgroundIssue } from "./status-model";
 
 import { embedBacklog } from "../embed";
+import {
+  resolveVectorSources,
+  type VectorSourceReceipt,
+} from "../embed/vector-sources";
 import {
   withBackgroundInference,
   withOwnedInferenceScope,
@@ -54,6 +59,7 @@ export interface EmbedSchedulerState {
 }
 
 export interface EmbedResult {
+  /** Chunks that got a vector, computed here or fetched from a source. */
   embedded: number;
   errors: number;
 }
@@ -66,6 +72,8 @@ export interface EmbedSchedulerDeps {
   getVectorIndex: () => VectorIndexPort | null;
   /** Getter for current model URI (survives preset changes) */
   getModelUri: () => string;
+  /** Getter for the configured `embedSources` (survives config reloads) */
+  getEmbedSources?: () => EmbedSourceConfig[] | undefined;
   onEmbedded?: (result: EmbedResult) => void;
   embedBacklogFn?: typeof embedBacklog;
   /**
@@ -141,6 +149,7 @@ export function createEmbedScheduler(deps: EmbedSchedulerDeps): EmbedScheduler {
     getEmbedPort,
     getVectorIndex,
     getModelUri,
+    getEmbedSources,
     onEmbedded,
     embedBacklogFn = embedBacklog,
     acquireWriteLease,
@@ -163,6 +172,21 @@ export function createEmbedScheduler(deps: EmbedSchedulerDeps): EmbedScheduler {
   const controller = new AbortController();
 
   const stats = createVectorStatsPort(db);
+  const sourceRetryAt = new Map<string, number>();
+  const reportedSourceErrors = new Map<string, string>();
+
+  /** Log a source's failure once, until it works again or fails differently. */
+  function reportSource({ source, error }: VectorSourceReceipt): void {
+    if (error === undefined) {
+      reportedSourceErrors.delete(source);
+      return;
+    }
+    if (reportedSourceErrors.get(source) === error) return;
+    reportedSourceErrors.set(source, error);
+    console.error(
+      `[embed-scheduler] Embedding source ${source}: ${error}; embedding here, asking it again in 15 min`
+    );
+  }
 
   /**
    * Run embedding for pending docs using shared helper.
@@ -192,6 +216,11 @@ export function createEmbedScheduler(deps: EmbedSchedulerDeps): EmbedScheduler {
             modelUri,
             batchSize: BATCH_SIZE,
             acquireWriteTurn: acquireWriteLease,
+            sources: {
+              list: resolveVectorSources(undefined, getEmbedSources?.()),
+              retryAt: sourceRetryAt,
+              onFinished: reportSource,
+            },
             identityStillCurrent: () =>
               getEmbedPort() === embedPort &&
               getVectorIndex() === vectorIndex &&
@@ -223,17 +252,21 @@ export function createEmbedScheduler(deps: EmbedSchedulerDeps): EmbedScheduler {
     )
       needsRerun = true;
     if (result.value.deferred) needsRerun = true;
-    if (result.value.embedded > 0) onEmbedded?.(result.value);
+    const passResult: EmbedResult = {
+      ...result.value,
+      embedded: result.value.embedded + (result.value.fetched ?? 0),
+    };
+    if (passResult.embedded > 0) onEmbedded?.(passResult);
     const contended = result.value.contentionErrors ?? 0;
     const deferred = result.value.deferred === true;
     // Provider failures and contended checkpoints remain durably pending.
     return result.value.errors > 0 || contended > 0
       ? {
-          result: result.value,
+          result: passResult,
           deferred,
           failure: `${result.value.errors} embedding errors, ${contended} contended writes`,
         }
-      : { result: result.value, deferred };
+      : { result: passResult, deferred };
   }
 
   /** Count a failed pass and schedule its bounded retry, logging each step once. */

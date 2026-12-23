@@ -114,6 +114,7 @@ async function loadAllSchemas(): Promise<void> {
     "embed-receipt",
     "models-verify",
     "vec-gc",
+    "vec-export",
     "collection-move",
     "convert",
   ];

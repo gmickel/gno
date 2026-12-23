@@ -1134,7 +1134,7 @@ Generate embeddings for indexed chunks.
 **Synopsis:**
 
 ```bash
-gno embed [collection] [--collection <name>] [--force] [--model <uri>] [--batch-size <n>] [--dry-run] [--max-chunks <n>] [--max-seconds <n>] [--yes] [--json]
+gno embed [collection] [--collection <name>] [--from <source>[,<source>...]] [--fetch-only] [--force] [--model <uri>] [--batch-size <n>] [--dry-run] [--max-chunks <n>] [--max-seconds <n>] [--yes] [--json]
 ```
 
 **Arguments:**
@@ -1237,11 +1237,91 @@ that speed). They are absent for HTTP endpoints.
   `GNO_LLAMA_GPU=false`, unless the CPU was measured on this machine before.
   With `--json` the hint is `suggestion`. GNO never switches the backend.
 
+#### Vector sources
+
+`--from <source>[,<source>...]`, or `embedSources` in `index.yml` when `--from`
+is absent, names machines and files that may already have the vectors. `gno
+embed`, the embed stage of `gno index`, and background embedding in `gno serve`
+and `gno daemon` ask them in order before embedding locally. Without a source,
+and when no chunk is pending, no process starts.
+
+- A source that ends in `.gnovec` is a file written by `gno vec export`. Any
+  other source is an SSH destination, resolved by the user's own SSH
+  configuration. SSH sources work on macOS and Linux.
+- An `embedSources` entry is a source, or `{ host, command?, index? }`:
+  `command` is the shell command that starts GNO on that host, `index` the index
+  name there. `--from <host>` uses the settings of the entry with the same
+  `host`. Files in `embedSources` need an absolute or `~/` path.
+- `--from none` asks no source.
+
+Each source gets the partition id, the model URI and the sorted SHA-256 hashes
+of the pending embedding inputs that no source has answered yet. No text, title
+or path is sent. A host is asked by running `gno vec export --hashes-stdin`
+there; when `gno` is not on the `PATH` of a non-interactive SSH session, the
+`PATH` of the user's interactive login shell is used. Output before the reply is
+ignored.
+
+A source is used only when its partition id equals the local one (model weights,
+formatter, dimensions, context size, truncation policy). Each received vector
+must belong to a requested hash and have finite values and a non-zero length. On
+the first use of a host for a partition, for every file, and whenever more than
+1,000 vectors are requested, 8 random vectors of the first page received are
+recomputed locally; one below cosine 0.99 rejects the source before anything from
+it is stored.
+
+Vectors are stored and bound to their documents in transactions of 500 (64 in
+background embedding). A chunk that changed during the transfer does not get the
+old vector. An interrupted transfer keeps the committed pages.
+
+A failing source never fails the run: its reason is reported in the receipt, and
+the next source or local embedding continues. Connecting is limited to 5
+seconds, waiting for data to 30 seconds, and SSH never prompts (`BatchMode`).
+Background embedding asks a failed source again after 15 minutes and logs the
+same reason once.
+
+- `--fetch-only` embeds nothing beyond the 8 checks and exits 0 with the missing
+  chunks still pending. It needs a source.
+- `--force` recomputes everything here: it ignores `embedSources` and cannot be
+  combined with `--from` or `--fetch-only`.
+- `--dry-run` asks no source.
+- The 8 checks count toward `--max-chunks`, fetched vectors do not. The time
+  spent fetching counts toward `--max-seconds`.
+- HTTP embedding models never use sources; `--from` with one is a validation
+  error.
+
+A run that asked a source adds to the receipt:
+
+```json
+{
+  "embedded": 160,
+  "fetched": 25276,
+  "sources": [
+    {
+      "source": "laptop",
+      "requested": 25200,
+      "received": 0,
+      "rejected": 0,
+      "error": "not reachable (…)"
+    },
+    {
+      "source": "desktop",
+      "requested": 25200,
+      "received": 25040,
+      "rejected": 0
+    }
+  ]
+}
+```
+
+`fetched` counts chunks, `sources` counts distinct vectors: several chunks can
+share one. `embedded` counts only chunks embedded here or bound to a vector that
+was stored already.
+
 **Exit Codes:**
 
 - 0: Success, including a run stopped by `--max-chunks` or `--max-seconds`
 - 1: Validation error (for example a limit that is not a positive whole number,
-  or a limit combined with `--force`)
+  a limit combined with `--force`, or `--fetch-only` without a source)
 - 2: Runtime error (model, partition or index failure)
 - 4: Busy: the write lease is held, or some chunks were deferred by SQLite
   contention in a run that was not stopped by a limit (the receipt is still
@@ -1415,7 +1495,7 @@ gno update [--git-pull] [--json] [--lock-wait <duration>] [--no-wait]
 | `--lock-wait <duration>` | duration | How long to wait for the index write lease (default: `120s`). Accepts `120`, `120s`, or `2m`. |
 | `--no-wait` | boolean | Do not wait; fail immediately if another writer holds the lease |
 
-**Concurrency:** One writer at a time on the shared index database. `update` waits up to `--lock-wait` for the lease (the same `.mcp-write.lock` MCP write tools use); `index`, `embed`, `cleanup`, `vec sync`, `vec rebuild`, `vec drop`, `vec prune`, `vec gc` (not `vec gc --dry-run`, which only reads), `collection clear-embeddings`, `tags add`, and `tags rm` follow the same contract; `capture` takes the same lock internally, and single-row writes such as `collection policy set` are absorbed by `busy_timeout`. `--no-wait` opts out. Reads (`search`, `query`, `get`) never take the lease. External serialising wrappers are no longer required for CLI-vs-CLI and CLI-vs-MCP overlap. A resident (`gno serve`/`gno daemon`) takes the same lease without waiting around each watcher sync, embed preparation, background-embedding page write (never around inference), and the final vector activation; when the lease is held it defers that work (watcher retry after 5s, embed pass rescheduled) instead of writing, so resident background writes never hold a SQLite write lock outside the lease. The resident's own SQLite busy wait is capped at 500ms so a stop signal is always handled within the stop grace.
+**Concurrency:** One writer at a time on the shared index database. `update` waits up to `--lock-wait` for the lease (the same `.mcp-write.lock` MCP write tools use); `index`, `embed`, `cleanup`, `vec sync`, `vec rebuild`, `vec drop`, `vec prune`, `vec gc` (not `vec gc --dry-run` or `vec export`, which only read), `collection clear-embeddings`, `tags add`, and `tags rm` follow the same contract; `capture` takes the same lock internally, and single-row writes such as `collection policy set` are absorbed by `busy_timeout`. `--no-wait` opts out. Reads (`search`, `query`, `get`) never take the lease. External serialising wrappers are no longer required for CLI-vs-CLI and CLI-vs-MCP overlap. A resident (`gno serve`/`gno daemon`) takes the same lease without waiting around each watcher sync, embed preparation, background-embedding page write (never around inference), and the final vector activation; when the lease is held it defers that work (watcher retry after 5s, embed pass rescheduled) instead of writing, so resident background writes never hold a SQLite write lock outside the lease. The resident's own SQLite busy wait is capped at 500ms so a stop signal is always handled within the stop grace.
 
 **Behavior:**
 
@@ -1448,7 +1528,7 @@ Build or update the index end-to-end (update + embed).
 **Synopsis:**
 
 ```bash
-gno index [collection] [--path <path...>] [--paths-stdin] [--no-embed] [--no-graph] [--models-pull] [--git-pull] [--json] [--yes] [--lock-wait <duration>] [--no-wait]
+gno index [collection] [--path <path...>] [--paths-stdin] [--no-embed] [--from <source>[,<source>...]] [--no-graph] [--models-pull] [--git-pull] [--json] [--yes] [--lock-wait <duration>] [--no-wait]
 ```
 
 **Options:**
@@ -1458,6 +1538,7 @@ gno index [collection] [--path <path...>] [--paths-stdin] [--no-embed] [--no-gra
 | `--path <path...>` | string[] | Reindex only these files of the collection (relative to its root, or absolute inside it); at most 256, not directories; requires a collection, not combinable with `--git-pull` |
 | `--paths-stdin` | boolean | Read newline-delimited file paths of the collection from stdin (blank/whitespace-only lines ignored, leading/trailing spaces in filenames preserved, deduplicated; combinable with `--path`; no 256-path cap for large incremental batches); requires a collection, not combinable with `--git-pull` |
 | `--no-embed` | boolean | Run ingestion only, skip embedding |
+| `--from <sources>` | string | Sources of finished vectors asked first, instead of `embedSources`; `none` asks no source (see [Vector sources](#vector-sources)); not combinable with `--no-embed` |
 | `--no-graph` | boolean | Skip the typed-edge graph projection (and the backlink lookups that feed it); the next graph-enabled sync reconciles every change made meanwhile |
 | `--models-pull` | boolean | Download models if missing (prompts unless `--yes`) |
 | `--git-pull` | boolean | Run `git pull` in git repositories |
@@ -1486,6 +1567,10 @@ continues from persisted progress - unchanged files are skipped and already
 stored chunks are never re-embedded. A `gno index --no-embed` run that
 surfaces an interrupted embed stage settles that marker (the embed progress
 itself stays on disk), so later runs do not repeat the preamble.
+
+`--from` and `embedSources` apply to the embed stage as in
+[Vector sources](#vector-sources); `embedResult` then carries `fetched` and
+`sources`.
 
 **JSON output:** conforms to
 [`index-receipt@1.0`](./output-schemas/index-receipt.schema.json):
@@ -1549,7 +1634,7 @@ memory pressure prevents creating the full pool.
 **Synopsis:**
 
 ```bash
-gno embed [collection] [--collection <name>] [--force] [--model <uri>] [--batch-size <n>] [--dry-run] [--max-chunks <n>] [--max-seconds <n>] [--yes] [--new-partition] [--json] [--lock-wait <duration>] [--no-wait]
+gno embed [collection] [--collection <name>] [--from <source>[,<source>...]] [--fetch-only] [--force] [--model <uri>] [--batch-size <n>] [--dry-run] [--max-chunks <n>] [--max-seconds <n>] [--yes] [--new-partition] [--json] [--lock-wait <duration>] [--no-wait]
 ```
 
 Vector partitions are keyed on model weights, formatter, dimensions, context
@@ -1565,19 +1650,21 @@ never confirms; without confirmation embed exits 2 and writes nothing.
 
 **Options:**
 
-| Option                   | Type     | Default | Description                                                                  |
-| ------------------------ | -------- | ------- | ---------------------------------------------------------------------------- |
-| `--force`                | boolean  | false   | Re-embed all chunks (ignore existing vectors)                                |
-| `--model`                | string   | config  | Override embedding model URI                                                 |
-| `--batch-size`           | integer  | 64      | Most chunks per batch (background capped at 32); slow machines use fewer     |
-| `--dry-run`              | boolean  | false   | Show what would be embedded without doing it                                 |
-| `--max-chunks <n>`       | integer  | -       | Stop after the batch that reaches this many chunks (see Bounded runs above)  |
-| `--max-seconds <n>`      | integer  | -       | Stop after the batch that reaches this many seconds (see Bounded runs above) |
-| `--yes`, `-y`            | boolean  | false   | Skip confirmation prompts (never confirms a separate vector partition)       |
-| `--new-partition`        | boolean  | false   | Confirm building a separate vector partition for an incompatible runtime     |
-| `--json`                 | boolean  | false   | Output result as JSON                                                        |
-| `--lock-wait <duration>` | duration | `120s`  | How long to wait for the index write lease. Accepts `120`, `120s`, or `2m`.  |
-| `--no-wait`              | boolean  | false   | Do not wait; fail immediately if another writer holds the lease              |
+| Option                   | Type     | Default | Description                                                                                                                       |
+| ------------------------ | -------- | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `--force`                | boolean  | false   | Re-embed all chunks (ignore existing vectors)                                                                                     |
+| `--from <sources>`       | string   | config  | Sources of finished vectors asked first, instead of `embedSources`; `none` asks no source (see [Vector sources](#vector-sources)) |
+| `--fetch-only`           | boolean  | false   | Store what the sources have and leave the rest pending                                                                            |
+| `--model`                | string   | config  | Override embedding model URI                                                                                                      |
+| `--batch-size`           | integer  | 64      | Most chunks per batch (background capped at 32); slow machines use fewer                                                          |
+| `--dry-run`              | boolean  | false   | Show what would be embedded without doing it                                                                                      |
+| `--max-chunks <n>`       | integer  | -       | Stop after the batch that reaches this many chunks (see Bounded runs above)                                                       |
+| `--max-seconds <n>`      | integer  | -       | Stop after the batch that reaches this many seconds (see Bounded runs above)                                                      |
+| `--yes`, `-y`            | boolean  | false   | Skip confirmation prompts (never confirms a separate vector partition)                                                            |
+| `--new-partition`        | boolean  | false   | Confirm building a separate vector partition for an incompatible runtime                                                          |
+| `--json`                 | boolean  | false   | Output result as JSON                                                                                                             |
+| `--lock-wait <duration>` | duration | `120s`  | How long to wait for the index write lease. Accepts `120`, `120s`, or `2m`.                                                       |
+| `--no-wait`              | boolean  | false   | Do not wait; fail immediately if another writer holds the lease                                                                   |
 
 Waits by default for the same write lease as `index` / `update` / MCP writers. `--no-wait` opts out.
 
@@ -3345,6 +3432,46 @@ included, is refused. JSON output is
 - 0: Dropped
 - 1: Unknown, ambiguous or protected partition
 - 4: Write lease busy with `--no-wait`
+
+---
+
+### gno vec export
+
+Export finished vectors for another machine. Opens the index read-only, takes no
+write lease, loads no model, and works while another process writes.
+
+**Synopsis:**
+
+```bash
+gno vec export --collection <name> [--collection <name>...] --output <file>.gnovec [--json]
+gno vec export --hashes-stdin
+```
+
+**File:** writes the vectors of the named collections in the active partition of
+their embedding model. At least one collection is required; collections with
+different embedding models are refused. The file appears under its name only when
+complete, and the same vectors always give the same file. JSON output conforms to
+[`vec-export.schema.json`](./output-schemas/vec-export.schema.json).
+
+**Request:** `--hashes-stdin` answers one request from another GNO and is what
+`gno embed --from <host>` runs over SSH. Standard input is one JSON line
+`{"version":1,"partition":"<id>","model":"<uri>"}` followed by one SHA-256 input
+hash per line. It returns only vectors for hashes it was sent. When it does not
+have the requested partition, the header names the one it has and no vector
+follows. It cannot be combined with `--collection` or `--output`.
+
+**Format** (files and replies): the 8 bytes `\0GNOVEC\n`; one JSON line
+`{"version":1,"partition":{"id","model","dimensions"}|null,"modelSha256"?}`; one
+record per vector in ascending hash order (32 bytes hash, then `dimensions`
+little-endian float32 values); 32 zero bytes as the end mark. It holds no text,
+titles, paths or collection names. Vectors can partly reveal their text.
+
+**Exit Codes:**
+
+- 0: Exported
+- 1: Missing or unknown collection, an output name without `.gnovec`, or an
+  invalid request
+- 2: No index, no finished embeddings, or a write failure
 
 ---
 

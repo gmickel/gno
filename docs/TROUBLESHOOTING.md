@@ -417,6 +417,21 @@ GNO_PHASE_TRACE=1 gno update
 
 The last line a stuck command printed names the phase it is in.
 
+### Embeddings are not taken from the other machine
+
+`gno embed --from <host>` says per source why it was not used and then embeds
+here. The common reasons:
+
+- `not reachable`: `ssh <host> true` must work without asking for a password or a
+  host key.
+- `GNO could not be started there`: set `command` for that source in
+  `embedSources` to the full path of `gno`.
+- `has a different model file` or `its vectors do not match this machine's`: run
+  `gno models verify` on both machines. A damaged download is the usual cause.
+
+All messages are listed in
+[Several Machines](guides/several-machines.md#if-it-does-not-work).
+
 ### Slow Indexing on Windows
 
 Windows can be significantly slower due to NTFS overhead and real-time antivirus scanning.

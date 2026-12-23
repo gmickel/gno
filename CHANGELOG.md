@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `gno embed --from <host>` takes finished embeddings from another machine with the same notes over SSH and computes only what is missing. Fetching 25,000 chunks took 28 seconds on a machine without a dedicated GPU. Set `embedSources` in `index.yml` to make it the default for `gno embed`, `gno index`, `gno serve` and `gno daemon`. Only vectors for text the machine already has are copied. GNO checks that both machines embed identically and recomputes a sample before it stores anything. See the new guide [Several Machines](docs/guides/several-machines.md).
+- `gno vec export --collection <name> --output <file>.gnovec` writes embeddings to a file for `gno embed --from <file>`: for Windows, machines without SSH access, and teams that index the same repository.
+- `gno embed --fetch-only` stores what the sources have and leaves the rest pending.
 - `gno embed` shows the backend, chunks per second, chunks left and the estimated time while it runs, and `--json` reports them as `backend`, `chunksPerSecond` and `estimatedSeconds`. `gno doctor` reports the last measured speed and how long the pending chunks will take. It warns when that is more than an hour or when another backend was at least 1.5 times faster on the same machine.
 - On an integrated GPU that embeds fewer than 2 chunks per second, `gno embed` suggests one short comparison run on the CPU. GNO never switches the backend itself.
 - `gno models verify` checks the models on disk against the SHA-256 hashes Hugging Face publishes and prints the repair steps for a damaged one. Run it once after updating, because earlier versions did not check their downloads. `gno doctor` lists models that were never verified.

@@ -51,6 +51,40 @@ describe("embed-receipt schema", () => {
     );
   });
 
+  test("lists each vector source, in JSON and as text", () => {
+    const fetchedRun = {
+      ...BASE,
+      embedded: 1,
+      remaining: 0,
+      fetched: 12,
+      sources: [
+        {
+          source: "laptop",
+          requested: 12,
+          received: 0,
+          rejected: 0,
+          error: "not reachable (ssh: connect timed out)",
+        },
+        { source: "desktop", requested: 12, received: 11, rejected: 0 },
+      ],
+    };
+    const json = receipt(fetchedRun);
+    expect(json).toMatchObject({
+      embedded: 1,
+      fetched: 12,
+      sources: fetchedRun.sources,
+    });
+    expect(assertValid(json, schema)).toBe(true);
+    expect(formatEmbed(fetchedRun, {}).split("\n")).toEqual([
+      "laptop: not used, not reachable (ssh: connect timed out)",
+      "desktop: 11 of 12 vectors received",
+      "Fetched 12 chunks and embedded 1 here in 1.3s",
+    ]);
+    expect(assertInvalid({ ...(json as object), sources: [] }, schema)).toBe(
+      true
+    );
+  });
+
   test("carries backend, speed and estimate of a measured run", () => {
     const json = receipt({
       ...BASE,

@@ -20,14 +20,22 @@
       "additionalProperties": false,
       "required": ["lexical", "embed"],
       "properties": {
-        "lexical": { "$ref": "#/definitions/lexicalStage" },
-        "embed": { "$ref": "#/definitions/embedStage" }
+        "lexical": {
+          "$ref": "#/definitions/lexicalStage"
+        },
+        "embed": {
+          "$ref": "#/definitions/embedStage"
+        }
       }
     },
     "resumedFrom": {
       "oneOf": [
-        { "$ref": "#/definitions/interruptedStage" },
-        { "type": "null" }
+        {
+          "$ref": "#/definitions/interruptedStage"
+        },
+        {
+          "type": "null"
+        }
       ],
       "description": "Stage a previous run left running (process died mid-stage); null when this run started clean."
     },
@@ -45,14 +53,68 @@
       "required": ["embedded", "errors", "contentionErrors", "duration"],
       "description": "Embedding outcome when the embed stage ran to a result (present for completed and for partially failed passes; absent when the stage failed before embedding).",
       "properties": {
-        "embedded": { "type": "integer", "minimum": 0 },
-        "errors": { "type": "integer", "minimum": 0 },
-        "contentionErrors": { "type": "integer", "minimum": 0 },
+        "embedded": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "errors": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "contentionErrors": {
+          "type": "integer",
+          "minimum": 0
+        },
         "duration": {
           "type": "number",
           "minimum": 0,
           "description": "Seconds."
+        },
+        "fetched": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Chunks whose vector came from a source; not part of `embedded`. Present with `sources`."
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "description": "One entry per vector source asked in this run, in order. Absent when none was asked.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["source", "requested", "received", "rejected"],
+            "properties": {
+              "source": {
+                "type": "string",
+                "minLength": 1,
+                "description": "SSH host or `.gnovec` file as named by the user."
+              },
+              "requested": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Distinct vectors still missing when the source was asked."
+              },
+              "received": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "rejected": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Received vectors that failed a check and were not stored."
+              },
+              "error": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Why the source was not used, or not to the end. The run continues without it."
+              }
+            }
+          }
         }
+      },
+      "dependencies": {
+        "fetched": ["sources"],
+        "sources": ["fetched"]
       }
     }
   },
@@ -74,18 +136,37 @@
         "durationMs"
       ],
       "properties": {
-        "state": { "$ref": "#/definitions/stageState" },
-        "filesProcessed": { "type": "integer", "minimum": 0 },
-        "filesAdded": { "type": "integer", "minimum": 0 },
-        "filesUpdated": { "type": "integer", "minimum": 0 },
+        "state": {
+          "$ref": "#/definitions/stageState"
+        },
+        "filesProcessed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "filesAdded": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "filesUpdated": {
+          "type": "integer",
+          "minimum": 0
+        },
         "filesErrored": {
           "type": "integer",
           "minimum": 0,
           "description": "Per-file errors are counted, not fatal; the stage still completes."
         },
-        "filesSkipped": { "type": "integer", "minimum": 0 },
-        "durationMs": { "type": "integer", "minimum": 0 },
-        "error": { "type": "string" }
+        "filesSkipped": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "error": {
+          "type": "string"
+        }
       }
     },
     "embedStage": {
@@ -99,8 +180,13 @@
         "durationMs"
       ],
       "properties": {
-        "state": { "$ref": "#/definitions/stageState" },
-        "embedded": { "type": "integer", "minimum": 0 },
+        "state": {
+          "$ref": "#/definitions/stageState"
+        },
+        "embedded": {
+          "type": "integer",
+          "minimum": 0
+        },
         "errors": {
           "type": "integer",
           "minimum": 0,
@@ -111,12 +197,17 @@
           "minimum": 0,
           "description": "Chunks deferred by SQLITE_BUSY/LOCKED - not embedding failures."
         },
-        "durationMs": { "type": "integer", "minimum": 0 },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 0
+        },
         "reason": {
           "type": "string",
           "description": "Why the stage was skipped (`--no-embed`, `lexical stage failed`)."
         },
-        "error": { "type": "string" }
+        "error": {
+          "type": "string"
+        }
       }
     },
     "interruptedStage": {
@@ -124,11 +215,24 @@
       "additionalProperties": false,
       "required": ["stage", "state", "startedAt", "pid"],
       "properties": {
-        "stage": { "type": "string", "enum": ["lexical", "embed"] },
-        "state": { "const": "interrupted" },
-        "startedAt": { "type": "string", "format": "date-time" },
-        "pid": { "type": "integer", "minimum": 1 },
-        "collection": { "type": "string" }
+        "stage": {
+          "type": "string",
+          "enum": ["lexical", "embed"]
+        },
+        "state": {
+          "const": "interrupted"
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "collection": {
+          "type": "string"
+        }
       }
     }
   }

@@ -14,6 +14,7 @@ import { JsonlFieldMappingSchema } from "../converters/adapters/jsonl/config";
 import { MCP_TOOL_PROFILES } from "../mcp/tool-profile";
 import { SessionsConfigSchema } from "../sessions/config";
 import { ChunkingConfigSchema, type ChunkingParams } from "./chunking";
+import { EmbedSourceSchema } from "./embed-sources";
 import { RetrievalTraceConfigSchema } from "./retrieval-traces";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -727,6 +728,9 @@ export const ConfigSchema = z.object({
 
   /** Model configuration */
   models: ModelConfigSchema.optional(),
+
+  /** Machines or `.gnovec` files asked for vectors before embedding here. */
+  embedSources: z.array(EmbedSourceSchema).optional(),
 
   /** Resident Streamable HTTP MCP gateway configuration */
   gateway: HttpGatewayConfigSchema.optional(),

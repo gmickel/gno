@@ -51,7 +51,7 @@ The above is most of what people use day to day. Beyond it, four things here are
 | **[Verified setup](https://gno.sh/docs/project-profiles)**   | `gno setup` returns only after lexical search finds a real hit derived from _your_ corpus                                                                                      | No green checkmark over a folder that indexed but cannot be searched                                                                                                                     |
 | **[Egress policy](https://gno.sh/docs/collection-egress)**   | Per-collection fail-closed `local_only` / `lan` / `remote`, inherited by every derived Capsule, trace, and export                                                              | Mixed setups are normal. Pin the client work local while your notes use the LAN GPU box                                                                                                  |
 
-Everything runs on your machine. Zero telemetry. The three network boundaries are explicit: downloading a model, configuring an HTTP inference endpoint, and uploading an artifact you exported for publishing.
+Everything runs on your machine. Zero telemetry. The four network boundaries are explicit: downloading a model, configuring an HTTP inference endpoint, fetching embeddings from a machine you name, and uploading an artifact you exported for publishing.
 
 **And the receipts ship too.** Every benchmark behind these numbers is committed to the repository against a pinned corpus, with its limitations stated alongside the result, so you can replay it rather than take it on trust.
 
@@ -287,6 +287,7 @@ Model guides:
 - [Code Embeddings](./docs/guides/code-embeddings.md)
 - [Per-Collection Models](./docs/guides/per-collection-models.md)
 - [Bring Your Own Models](./docs/guides/bring-your-own-models.md)
+- [Several Machines](./docs/guides/several-machines.md)
 - [Project-Local Retrieval Profiles](./docs/guides/project-profiles.md)
 
 ### Fine-Tuned Model Quick Use
@@ -911,8 +912,8 @@ Ask questions in natural language. GNO searches your documents and synthesizes a
 
 The Web UI and local-model path run on your machine with no account or
 telemetry. Network access occurs when GNO downloads models, when you configure
-an HTTP model backend, or when you explicitly upload an exported artifact to
-gno.sh.
+an HTTP model backend or name another machine as a source of embeddings, or when
+you explicitly upload an exported artifact to gno.sh.
 
 > **Detailed docs**: [Web UI Guide](https://gno.sh/docs/web-ui)
 
@@ -1226,6 +1227,7 @@ GNO's local trust boundary.
 Remote/BYOM guides:
 
 - [Bring Your Own Models](./docs/guides/bring-your-own-models.md)
+- [Several Machines](./docs/guides/several-machines.md)
 - [Per-Collection Models](./docs/guides/per-collection-models.md)
 
 ---
@@ -1313,6 +1315,7 @@ More model docs:
 - [Code Embeddings](./docs/guides/code-embeddings.md)
 - [Per-Collection Models](./docs/guides/per-collection-models.md)
 - [Bring Your Own Models](./docs/guides/bring-your-own-models.md)
+- [Several Machines](./docs/guides/several-machines.md)
 
 Current product stance:
 

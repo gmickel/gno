@@ -57,6 +57,12 @@ import {
   readIndexStageState,
 } from "../../embed/stage-state";
 import { countVariantBacklog } from "../../embed/variant-plan";
+import {
+  formatSourceReceipt,
+  resolveVectorSources,
+  type VectorSourceReceipt,
+} from "../../embed/vector-sources";
+import { isHttpModelUri } from "../../llm/httpEmbedding";
 import { LlmAdapter } from "../../llm/nodeLlamaCpp/adapter";
 import { resolveDownloadPolicy } from "../../llm/policy";
 import { resolveModelUri } from "../../llm/registry";
@@ -69,6 +75,7 @@ import {
   type VectorIndexPort,
   type VectorStatsPort,
 } from "../../store/vector";
+import { CliError } from "../errors";
 import { getGlobals } from "../globals";
 import {
   createProgressRenderer,
@@ -98,6 +105,10 @@ export interface EmbedOptions extends CliWriteLeaseOptions {
   maxChunks?: number;
   /** Stop after the batch that reaches this many seconds of embedding */
   maxSeconds?: number;
+  /** Asked for vectors first, instead of `embedSources` ("none": no source) */
+  from?: string[];
+  /** Store what the sources have and leave the rest pending */
+  fetchOnly?: boolean;
   /** Skip confirmation prompts (never confirms a separate vector partition) */
   yes?: boolean;
   /** Explicitly confirm building a separate vector partition */
@@ -137,6 +148,10 @@ export type EmbedResult = (
       incomplete?: boolean;
       /** Automatic vector GC failed; the run's embeddings are unaffected. */
       vectorGcError?: string;
+      /** Chunks whose vector came from a source; not part of `embedded`. */
+      fetched?: number;
+      /** One entry per source asked in this run. */
+      sources?: VectorSourceReceipt[];
       /** Measured speed of a local model in this run and what is left at it. */
       speed?: {
         backend: string;
@@ -639,6 +654,23 @@ async function initEmbedContext(
   return { ok: true, config, modelUri, store };
 }
 
+/** Why the source options cannot apply to this run. */
+function sourceOptionError(
+  { from, fetchOnly, force, dryRun }: EmbedOptions,
+  modelUri: string,
+  sourceCount: number
+): string | undefined {
+  const named = from !== undefined && !from.includes("none");
+  if (force && (named || fetchOnly))
+    return "--force computes every vector here and cannot be combined with --from or --fetch-only";
+  if (dryRun) return undefined;
+  if (named && isHttpModelUri(modelUri))
+    return "--from needs a local embedding model; vectors from HTTP models are not shared";
+  if (fetchOnly && !sourceCount)
+    return "--fetch-only needs a source: use --from or set `embedSources` in index.yml";
+  return undefined;
+}
+
 async function confirmSeparatePartition(message: string): Promise<boolean> {
   process.stderr.write(`${message}\n`);
   const prompt = createInterface({
@@ -685,6 +717,16 @@ export async function embed(options: EmbedOptions = {}): Promise<EmbedResult> {
       return { success: false, error: initResult.error };
     }
     const { config, modelUri, store } = initResult;
+    // A forced run computes every vector here; HTTP models are never shared.
+    const sources =
+      force || isHttpModelUri(modelUri)
+        ? []
+        : resolveVectorSources(options.from, config.embedSources);
+    const sourceError = sourceOptionError(options, modelUri, sources.length);
+    if (sourceError) {
+      await store.close();
+      throw new CliError("VALIDATION", sourceError);
+    }
 
     // Get raw DB for vector ops (SqliteAdapter always implements SqliteDbProvider)
     const db = store.getRawDb();
@@ -867,12 +909,32 @@ export async function embed(options: EmbedOptions = {}): Promise<EmbedResult> {
           let compareBackends = sharedGpu;
           let suggestion: string | undefined;
           let lineLength = 0;
+          let fetchedChunks = 0;
+          const showLine = (line: string): void => {
+            if (options.json) return;
+            process.stderr.write(`\r${line.padEnd(lineLength)}`);
+            lineLength = line.length;
+          };
           const processed = await embedBacklog({
             ...prepared.value,
             limits: runLimits && {
               ...runLimits,
               pendingAtStart: totalToEmbed,
             },
+            ...(sources.length
+              ? {
+                  sources: {
+                    list: sources,
+                    fetchOnly: options.fetchOnly,
+                    onProgress: ({ source, requested, received }, fetched) => {
+                      fetchedChunks = fetched;
+                      showLine(
+                        `Fetching from ${source}: ${received.toLocaleString()}/${requested.toLocaleString()} vectors`
+                      );
+                    },
+                  },
+                }
+              : {}),
             onProgress: (embedded, errors) => {
               const chunksPerSecond = sizer?.chunksPerSecond;
               if (compareBackends && chunksPerSecond) {
@@ -882,16 +944,15 @@ export async function embed(options: EmbedOptions = {}): Promise<EmbedResult> {
                 if (suggestion && !options.json)
                   process.stderr.write(`\rHint: ${suggestion}\n`);
               }
-              if (options.json) return;
-              const line = formatEmbedProgress({
-                embedded,
-                errors,
-                total: totalToEmbed,
-                backend: sizer?.backend,
-                chunksPerSecond,
-              });
-              process.stderr.write(`\r${line.padEnd(lineLength)}`);
-              lineLength = line.length;
+              showLine(
+                formatEmbedProgress({
+                  embedded,
+                  errors,
+                  total: totalToEmbed - fetchedChunks,
+                  backend: sizer?.backend,
+                  chunksPerSecond,
+                })
+              );
             },
           });
           if (!options.json) process.stderr.write("\n");
@@ -914,7 +975,12 @@ export async function embed(options: EmbedOptions = {}): Promise<EmbedResult> {
           // A forced run recounts the real backlog when it may have left work.
           let remaining = 0;
           if (!force)
-            remaining = Math.max(0, totalToEmbed - processed.value.embedded);
+            remaining = Math.max(
+              0,
+              totalToEmbed -
+                processed.value.embedded -
+                (processed.value.fetched ?? 0)
+            );
           else if (leftWork)
             remaining = countVariantBacklog({
               ...prepared.value,
@@ -1244,6 +1310,23 @@ function getActiveChunks(
 // Format
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** What happened to the chunks: one line per source asked, then the totals. */
+export function formatEmbeddedChunks(result: {
+  embedded: number;
+  duration: number;
+  fetched?: number;
+  sources?: VectorSourceReceipt[];
+}): string[] {
+  const { sources, fetched = 0, embedded } = result;
+  const duration = formatDuration(result.duration);
+  if (!sources?.length)
+    return [`Embedded ${embedded.toLocaleString()} chunks in ${duration}`];
+  return [
+    ...sources.map(formatSourceReceipt),
+    `Fetched ${fetched.toLocaleString()} chunks and embedded ${embedded.toLocaleString()} here in ${duration}`,
+  ];
+}
+
 /**
  * Format embed result for output.
  */
@@ -1273,6 +1356,8 @@ export function formatEmbed(
         stopped: result.stopped,
         incomplete: result.incomplete || undefined,
         vectorGcError: result.vectorGcError,
+        fetched: result.fetched,
+        sources: result.sources,
         ...(result.speed
           ? {
               backend: result.speed.backend,
@@ -1292,6 +1377,7 @@ export function formatEmbed(
 
   if (
     result.embedded === 0 &&
+    !result.sources?.length &&
     result.errors === 0 &&
     result.contentionErrors === 0 &&
     !result.stopped &&
@@ -1303,10 +1389,12 @@ export function formatEmbed(
       : "No chunks need embedding. All up to date.";
   }
 
-  const lines: string[] = [];
-  lines.push(
-    `Embedded ${result.embedded.toLocaleString()} chunks in ${formatDuration(result.duration)}`
-  );
+  const lines = formatEmbeddedChunks(result);
+  if (options.fetchOnly && result.remaining) {
+    lines.push(
+      `${result.remaining.toLocaleString()} chunks remaining. Run \`gno embed\` without --fetch-only to embed them here.`
+    );
+  }
   if (result.incomplete) {
     lines.push(
       `Stopped early because the embedding runtime changed; ${(result.remaining ?? 0).toLocaleString()} chunks remaining. Run \`gno embed\` again to continue.`

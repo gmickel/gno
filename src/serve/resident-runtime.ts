@@ -379,6 +379,7 @@ export async function startResidentRuntime(
     getEmbedPort: () => ctxHolder.current.embedPort,
     getVectorIndex: () => ctxHolder.current.vectorIndex,
     getModelUri: () => getActivePreset(ctxHolder.config).embed,
+    getEmbedSources: () => ctxHolder.config.embedSources,
     onEmbedded: () => {
       generations.index += 1;
     },
