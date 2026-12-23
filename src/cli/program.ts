@@ -2971,6 +2971,7 @@ function wireManagementCommands(program: Command): void {
       await collectionList({
         json: format === "json",
         md: format === "md",
+        configPath: getGlobals().config,
       });
     });
 
@@ -3089,6 +3090,7 @@ function wireManagementCommands(program: Command): void {
       async () => {
         await collectionClearEmbeddings(name, {
           all: Boolean(cmdOpts.all),
+          configPath: getGlobals().config,
           indexName: getGlobals().index,
           json,
         });
@@ -3267,7 +3269,9 @@ function wireManagementCommands(program: Command): void {
       assertFormatSupported(CMD.contextList, format);
 
       const { contextList } = await import("./commands/context");
-      await contextList(format as "terminal" | "json" | "md");
+      await contextList(format as "terminal" | "json" | "md", {
+        configPath: getGlobals().config,
+      });
     });
 
   contextCmd
@@ -3280,7 +3284,9 @@ function wireManagementCommands(program: Command): void {
       assertFormatSupported(CMD.contextCheck, format);
 
       const { contextCheck } = await import("./commands/context");
-      await contextCheck(format as "terminal" | "json" | "md");
+      await contextCheck(format as "terminal" | "json" | "md", {
+        configPath: getGlobals().config,
+      });
     });
 
   contextCmd
@@ -3633,7 +3639,10 @@ function wireManagementCommands(program: Command): void {
 
       const { modelsList, formatModelsList } =
         await import("./commands/models");
-      const result = await modelsList({ json: format === "json" });
+      const result = await modelsList({
+        json: format === "json",
+        configPath: getGlobals().config,
+      });
       process.stdout.write(
         `${formatModelsList(result, { json: format === "json" })}\n`
       );
