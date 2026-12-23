@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.23.0] - 2026-12-23
+
 ### Added
 
 - `gno embed --from <host>` takes finished embeddings from another machine with the same notes over SSH and computes only what is missing. Fetching 25,000 chunks took 28 seconds on a machine without a dedicated GPU. Set `embedSources` in `index.yml` to make it the default for `gno embed`, `gno index`, `gno serve` and `gno daemon`. Only vectors for text the machine already has are copied. GNO checks that both machines embed identically and recomputes a sample before it stores anything. See the new guide [Several Machines](docs/guides/several-machines.md).
@@ -3219,7 +3221,8 @@ Re-release of 1.0.2 with a CHANGELOG formatting fix so the Publish workflow's
 | 0.4.0   | 2026-01-01 | Web UI and REST API                        |
 | 0.1.0   | 2025-12-30 | Initial release with full search pipeline  |
 
-[Unreleased]: https://github.com/gmickel/gno/compare/v2.22.0...HEAD
+[Unreleased]: https://github.com/gmickel/gno/compare/v2.23.0...HEAD
+[2.23.0]: https://github.com/gmickel/gno/compare/v2.22.0...v2.23.0
 [2.22.0]: https://github.com/gmickel/gno/compare/v2.21.1...v2.22.0
 [2.21.1]: https://github.com/gmickel/gno/compare/v2.21.0...v2.21.1
 [2.21.0]: https://github.com/gmickel/gno/compare/v2.20.0...v2.21.0
