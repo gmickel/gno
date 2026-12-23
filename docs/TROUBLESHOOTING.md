@@ -1144,8 +1144,10 @@ wrong vectors. Check the files on disk:
 gno models verify
 ```
 
-For a damaged embedding model, download it again and re-embed. The old vectors
-stay in their own partition until you drop it; `gno status` shows the command.
+For a damaged embedding model, download it again and re-embed. Once
+that finishes, searches use the new vectors. The old ones stay in the index and
+take up disk space: `gno vec drop` refuses their partition, because it still
+counts as active.
 
 ```bash
 gno models pull --embed --force
