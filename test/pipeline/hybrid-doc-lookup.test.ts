@@ -1954,7 +1954,8 @@ test.each(["complete", "throw", "abort"] as const)(
       "seed",
       { noExpand: true, noGraph: true }
     );
-    if (ending === "throw") expect(run).rejects.toThrow("reranker failed");
+    if (ending === "throw")
+      await expect(run).rejects.toThrow("reranker failed");
     else expect((await run).ok).toBe(ending !== "abort");
     expect(retained.ok && retained.value.get("seed")?.[0]?.text).toBe(
       "Chunk seed:0"

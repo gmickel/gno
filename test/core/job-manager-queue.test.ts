@@ -287,7 +287,7 @@ test("the pending bound rejects further scopes with QUEUE_FULL", async () => {
     await submit(request(run, `c${i}`));
   }
   const full = submit(request(run, "one-more"));
-  expect(full).rejects.toMatchObject({ code: "QUEUE_FULL" });
+  await expect(full).rejects.toMatchObject({ code: "QUEUE_FULL" });
   await full.catch(() => undefined);
   // Joining a collection that already waits still works at the bound.
   const merged = await submit(request(run, "c0", ["a.md"]));
@@ -309,8 +309,8 @@ test("an immediate start reports LOCKED while another process holds the write le
     const attempt = withInferenceScope({}, () =>
       short.submitReindex(request(async () => done, "notes"))
     );
-    expect(attempt).rejects.toBeInstanceOf(JobError);
-    expect(attempt).rejects.toMatchObject({ code: "LOCKED" });
+    await expect(attempt).rejects.toBeInstanceOf(JobError);
+    await expect(attempt).rejects.toMatchObject({ code: "LOCKED" });
     await attempt.catch(() => undefined);
     expect(short.listJobs().active).toHaveLength(0);
   } finally {

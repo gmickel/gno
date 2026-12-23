@@ -166,7 +166,7 @@ describe("browser clipper controller", () => {
       "https://attacker.example",
       "http://127.0.0.1:3000/redirect",
     ]) {
-      expect(
+      await expect(
         controller.acceptStartedPair(gatewayOrigin, started)
       ).rejects.toBeInstanceOf(Error);
     }

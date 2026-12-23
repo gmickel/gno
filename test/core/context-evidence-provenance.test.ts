@@ -133,7 +133,7 @@ test("strict materialization rejects URI and hidden planner identity drift", asy
   );
 
   const wrongUri = { ...baseResult, uri: "gno://notes/other.md" };
-  expect(
+  await expect(
     materializeContextEvidenceCandidates(store, [planned(wrongUri)], "default")
   ).rejects.toMatchObject({ code: "stored_provenance_mismatch" });
 
@@ -141,7 +141,7 @@ test("strict materialization rejects URI and hidden planner identity drift", asy
     [SEARCH_RESULT_PLANNER_METADATA]: _plannerMetadata,
     ...missingMetadata
   } = baseResult;
-  expect(
+  await expect(
     materializeContextEvidenceCandidates(
       store,
       [planned(missingMetadata)],
@@ -160,7 +160,7 @@ test("strict materialization rejects URI and hidden planner identity drift", asy
       ...baseResult,
       [SEARCH_RESULT_PLANNER_METADATA]: metadata,
     };
-    expect(
+    await expect(
       materializeContextEvidenceCandidates(store, [planned(drifted)], "default")
     ).rejects.toMatchObject({ code: "chunk_coordinate_mismatch" });
   }

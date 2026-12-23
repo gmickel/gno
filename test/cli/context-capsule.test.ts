@@ -496,7 +496,9 @@ describe("Context Capsule CLI and SDK", () => {
         expect(JSON.parse(mismatchedCli.stderr).error.details.contextCode).toBe(
           "invalid_filter"
         );
-        expect(defaultClient.verifyContext(capsule)).rejects.toMatchObject({
+        await expect(
+          defaultClient.verifyContext(capsule)
+        ).rejects.toMatchObject({
           code: "invalid_filter",
         });
         expect(openSpy).not.toHaveBeenCalled();
@@ -553,7 +555,7 @@ describe("Context Capsule CLI and SDK", () => {
 
     const client = await createGnoClient();
     try {
-      expect(
+      await expect(
         client.context({
           goal: "decision owner",
           budgetTokens: 100_000,

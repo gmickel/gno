@@ -381,7 +381,7 @@ describe("qmd adapter", () => {
       prepared: emptyPrepared.preparation,
       signal: new AbortController().signal,
     });
-    expect(
+    await expect(
       emptyAdapter.reset({
         task,
         lifecycle: "warm",
@@ -396,7 +396,7 @@ describe("qmd adapter", () => {
   test("fails closed on dynamic tool drift, unsupported arguments, and malformed output", async () => {
     const drifted = tools.filter(({ name }) => name !== "status");
     const driftHarness = await createHarness({ toolList: drifted });
-    expect(prepareOwner(driftHarness.services)).rejects.toThrow(
+    await expect(prepareOwner(driftHarness.services)).rejects.toThrow(
       "Pinned qmd tools differ"
     );
 
@@ -405,14 +405,14 @@ describe("qmd adapter", () => {
       harness.services
     );
     const adapter = await attach(factory, preparation);
-    expect(
+    await expect(
       adapter.callTool(
         "search",
         { query: "alpha", filters: { tag: "x" } },
         new AbortController().signal
       )
     ).rejects.toThrow("cannot faithfully map search.filters");
-    expect(
+    await expect(
       adapter.callTool(
         "get",
         { uri: "gno://c001/d001.md" },

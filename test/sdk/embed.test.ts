@@ -164,7 +164,7 @@ describe("runEmbed", () => {
           ).embedded
         ).toBe(1);
         embedPort.getIdentity = () => undefined;
-        expect(
+        await expect(
           runEmbed(
             { config, store, llm },
             { model: MODEL_URI, force: true, dryRun: true }

@@ -156,7 +156,9 @@ describe("canonical config writer lock", () => {
       await symlink("second.yml", first);
       await symlink("first.yml", second);
 
-      expect(canonicalOperationalPath(first)).rejects.toThrow("symlink loop");
+      await expect(canonicalOperationalPath(first)).rejects.toThrow(
+        "symlink loop"
+      );
     }
   );
 });

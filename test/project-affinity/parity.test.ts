@@ -346,7 +346,7 @@ describe("project affinity surface parity", () => {
       })
     ).toBeUndefined();
 
-    expect(
+    await expect(
       resolveCliProjectAffinity(config, {
         cwd: "/unused",
         disabled: true,

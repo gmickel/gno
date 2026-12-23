@@ -267,7 +267,7 @@ describe("verified Ask application boundary", () => {
       expect(JSON.stringify(result.verification?.capsule)).not.toContain(
         "contentTypeBoost"
       );
-      expect(
+      await expect(
         verifyContextCapsuleRuntime(result.verification?.capsule, {
           store,
           config,
