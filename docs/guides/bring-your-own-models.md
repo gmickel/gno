@@ -197,6 +197,10 @@ gno collection policy get notes
 gno collection policy set notes lan --confirm-relaxation <revision>
 ```
 
+If the same error remains, check `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY`
+(upper or lower case). GNO refuses `local_only` and `lan` model requests while
+one of them is set, so unset them for the GNO process.
+
 A public HTTPS provider needs `remote` instead of `lan`. See
 [Collection egress policy](../CONFIGURATION.md#collection-egress-policy).
 
