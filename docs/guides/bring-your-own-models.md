@@ -51,6 +51,10 @@ GNO's current HTTP expectations are:
 - `gen` / `expand` -> `/v1/chat/completions`
 - `rerank` -> `/v1/completions`
 
+Every preset must set `embed`, `rerank` and `gen`. GNO rejects the config if
+one is missing. `expand` is optional and falls back to `gen`. The examples below
+keep `rerank` on the built-in local model.
+
 ## Popular Software Examples
 
 ### Ollama
@@ -70,6 +74,7 @@ models:
     - id: ollama-remote
       name: Ollama on another machine
       embed: "http://windows-box:11434/v1/embeddings#qwen3-embedding"
+      rerank: "hf:ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf"
       gen: "http://windows-box:11434/v1/chat/completions#qwen3:4b"
       expand: "http://windows-box:11434/v1/chat/completions#qwen3:4b"
 ```
@@ -97,6 +102,7 @@ models:
     - id: lmstudio-remote
       name: LM Studio server
       embed: "http://gpu-box:1234/v1/embeddings#text-embedding-model"
+      rerank: "hf:ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf"
       gen: "http://gpu-box:1234/v1/chat/completions#qwen3-4b-instruct"
       expand: "http://gpu-box:1234/v1/chat/completions#qwen3-4b-instruct"
 ```
@@ -123,6 +129,7 @@ models:
     - id: vllm-remote
       name: vLLM server
       embed: "http://gpu-box:8000/v1/embeddings#Qwen/Qwen3-Embedding-0.6B"
+      rerank: "hf:ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf"
       gen: "http://gpu-box:8000/v1/chat/completions#Qwen/Qwen3-4B-Instruct"
       expand: "http://gpu-box:8000/v1/chat/completions#Qwen/Qwen3-4B-Instruct"
 ```
@@ -169,11 +176,29 @@ models:
     - id: remote-gpu
       name: Windows GPU Box
       embed: "http://192.168.1.100:11434/v1/embeddings#qwen3-embedding"
+      rerank: "hf:ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf"
       gen: "http://192.168.1.100:11434/v1/chat/completions#qwen3:4b"
       expand: "http://192.168.1.100:11434/v1/chat/completions#qwen3:4b"
 ```
 
-That works fine regardless of whether the remote machine is Windows, Linux, or macOS, as long as the endpoint is reachable from the machine running GNO.
+The remote machine can run Windows, Linux, or macOS, as long as the endpoint is reachable from the machine running GNO.
+
+### Allow The Collection To Use It
+
+By default, collections are `local_only`: GNO sends their text only to model
+servers on the same machine. For a server elsewhere, it stops with
+`Operation blocked by collection egress policy` and sends nothing.
+
+For a server on your private network, set each collection that should use it to
+`lan`. Read the current revision first and pass it on:
+
+```bash
+gno collection policy get notes
+gno collection policy set notes lan --confirm-relaxation <revision>
+```
+
+A public HTTPS provider needs `remote` instead of `lan`. See
+[Collection egress policy](../CONFIGURATION.md#collection-egress-policy).
 
 ## Global Override With A Custom Preset
 

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - On Windows, saving the config no longer deletes the old `index.yml` before the new one is in place. A second GNO command or a running server could find no config at that moment and fail, and a crash could leave you without one.
+- The Ollama, LM Studio, vLLM and remote-server examples in [Bring Your Own Models](docs/guides/bring-your-own-models.md) now include the required `rerank` model; GNO rejected them as written. The guide also explains that a collection must allow a model server on another machine.
 
 ## [2.23.0] - 2026-12-23
 
