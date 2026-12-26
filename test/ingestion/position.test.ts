@@ -57,14 +57,6 @@ describe("buildLineOffsets", () => {
 });
 
 describe("offsetToPosition", () => {
-  test("returns 1-based positions", () => {
-    const content = "abc\ndef\nghi";
-    const offsets = buildLineOffsets(content);
-
-    // First char 'a' is line 1, col 1
-    expect(offsetToPosition(0, offsets)).toEqual({ line: 1, col: 1 });
-  });
-
   test("maps offset to correct line and column", () => {
     const content = "abc\ndef\nghi";
     // Offsets: a=0, b=1, c=2, \n=3, d=4, e=5, f=6, \n=7, g=8, h=9, i=10

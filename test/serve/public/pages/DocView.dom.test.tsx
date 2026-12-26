@@ -1,8 +1,10 @@
-import { cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { useEffect, useRef } from "react";
 
 import {
+  cleanup,
+  screen,
+  waitFor,
   apiError,
   apiOk,
   renderWithUser,

@@ -11,6 +11,7 @@ import type {
 } from "../../src/store/types";
 
 import { SqliteAdapter } from "../../src/store/sqlite/adapter";
+import { applyGraphEdges } from "../../src/store/sqlite/graph-edge-application";
 import { safeRm } from "../helpers/cleanup";
 
 async function open(path = ":memory:") {
@@ -176,6 +177,50 @@ test("interrupted durable projection and failed inventory transaction cannot cla
   } finally {
     await store.close();
     await safeRm(root);
+  }
+});
+
+test("empty edge sets clear only one source and document and roll back inside a transaction", async () => {
+  const store = await open();
+  try {
+    const db = store.getRawDb();
+    const a = await add(store, "outside", "A");
+    const b = await add(store, "targets", "B");
+    const target = await add(store, "targets", "Target");
+    const edge = {
+      sourceId: a.id,
+      targetId: target.id,
+      edgeType: "knows",
+      confidence: "manual",
+      source: "frontmatter-relation",
+    } as const;
+    const seed = () =>
+      applyGraphEdges(
+        db,
+        [edge, { ...edge, source: "wikilink" }, { ...edge, sourceId: b.id }],
+        [edge.source, "wikilink"]
+      );
+    const clear = () => applyGraphEdges(db, [], [edge.source], [a.id]);
+    const rows = () => db.query("SELECT * FROM doc_edges ORDER BY id").all();
+    const staged = () => db.query("SELECT * FROM graph_edge_application").all();
+    expect(seed()).toBe(3);
+    const before = rows();
+    expect(staged()).toHaveLength(3);
+    db.exec(`CREATE TEMP TRIGGER fail_clear AFTER DELETE ON doc_edges BEGIN
+      SELECT RAISE(FAIL, 'injected edge failure');
+    END`);
+    db.transaction(() => {
+      expect(clear).toThrow("injected edge failure");
+      expect(rows()).toEqual(before);
+      expect(staged()).toHaveLength(3);
+    })();
+    db.exec("DROP TRIGGER fail_clear");
+    expect(clear()).toBe(0);
+    expect(rows()).toEqual(before.slice(1));
+    expect(staged()).toEqual([]);
+    expect(seed()).toBe(1);
+  } finally {
+    await store.close();
   }
 });
 

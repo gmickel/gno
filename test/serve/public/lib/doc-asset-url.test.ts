@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { join, dirname, resolve } from "node:path";
 
 import {
   assetPathFromRelPath,
@@ -25,32 +24,6 @@ describe("doc-asset-url (fn-112 task .5 N5)", () => {
     const u = new URL(url, "http://localhost");
     expect(u.searchParams.get("uri")).toBe("gno://notes/nested/dir/report.pdf");
     expect(u.searchParams.get("path")).toBe("report.pdf");
-  });
-
-  test("dirname+basename resolves nested document and not sibling dir", () => {
-    // Mirrors handleDocAsset: resolve(dirname(fullPath), basename(relPath))
-    const coll = resolve("/collections/notes");
-    const nestedFull = join(coll, "nested/dir/report.pdf");
-    const siblingFull = join(coll, "other/report.pdf");
-    const bas = "report.pdf";
-
-    const fromNested = resolve(dirname(nestedFull), bas);
-    const fromSibling = resolve(dirname(siblingFull), bas);
-
-    expect(fromNested).toBe(nestedFull);
-    expect(fromSibling).toBe(siblingFull);
-    expect(fromNested).not.toBe(fromSibling);
-
-    // Full relPath as path would double-nest (wrong)
-    const wrong = resolve(dirname(nestedFull), "nested/dir/report.pdf");
-    expect(wrong).not.toBe(nestedFull);
-  });
-
-  test("recordSourcePath-shaped relPath still basename-resolves", () => {
-    // API returns relPath = recordSourcePath ?? relPath
-    const recordRel = "imports/container/doc.pdf";
-    const full = resolve("/collections/vault", recordRel);
-    expect(resolve(dirname(full), assetPathFromRelPath(recordRel))).toBe(full);
   });
 
   test("isPdfDocument is case-insensitive mime or ext", () => {

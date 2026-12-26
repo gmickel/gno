@@ -6,6 +6,21 @@ import { formatDocForEmbedding } from "../../pipeline/contextual";
 type TitleRow = { title: string | null };
 export type LegacyTitleSnapshot = Map<string, (string | null)[]>;
 
+function hasLegacyVectors(db: Database): boolean {
+  // The zero-row arm keeps SQLite's required-index check even when we skip
+  // activeTitle. It validates the index at prepare time without scanning it.
+  return (
+    db
+      .query(`
+    SELECT 1 FROM content_vectors
+    UNION ALL
+    SELECT 1 FROM documents INDEXED BY idx_documents_mirror_hash WHERE 0
+    LIMIT 1
+  `)
+      .get() !== null
+  );
+}
+
 function activeTitle(db: Database, mirror: string): TitleRow | null {
   return db
     .query<TitleRow, [string]>(`
@@ -20,7 +35,8 @@ function activeTitle(db: Database, mirror: string): TitleRow | null {
 export function snapshotLegacyTitles(
   db: Database,
   mirrors: (string | null | undefined)[]
-): LegacyTitleSnapshot {
+): LegacyTitleSnapshot | null {
+  if (mirrors.some(Boolean) && !hasLegacyVectors(db)) return null;
   const snapshot: LegacyTitleSnapshot = new Map();
   for (const mirror of new Set(mirrors)) {
     if (!mirror) continue;
@@ -43,8 +59,16 @@ export function snapshotLegacyTitles(
 /** Only legacy vectors are invalidated; canonical chunks and variants survive. */
 export function reconcileLegacyTitles(
   db: Database,
-  before: LegacyTitleSnapshot
+  before: LegacyTitleSnapshot | null
 ): void {
+  if (before === null) {
+    // Only a custom trigger can populate the table during the document write.
+    // Without the old titles we cannot prove its vectors are safe to keep.
+    if (hasLegacyVectors(db)) {
+      throw new Error("Legacy vectors appeared during document mutation");
+    }
+    return;
+  }
   for (const [mirror, titles] of before) {
     const next = activeTitle(db, mirror);
     // Retain vectors when the final owner disappears, for identical restore.

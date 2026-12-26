@@ -78,6 +78,44 @@ test("Alpha/Beta coexist; exact input shares a variant and only its current owne
   expect(store.pending().map((x) => x.documentId)).toEqual([1, 4]);
 });
 
+test("reuse binds a new owner without rewriting an identical vec0 row", async () => {
+  const db = fixture();
+  const store = await createVectorVariantStore(db, identity);
+  const [alpha, , same] = store.pending();
+  const [id] = store.write([
+    { owner: alpha!, embedding: new Float32Array([1, 0]) },
+  ]);
+  const changes = db.query<{ n: number }, []>("SELECT total_changes() AS n");
+  const before = changes.get()!.n;
+  expect(store.writeCurrent([{ owner: same! }])).toEqual([id!]);
+  // This fixture has only the owner insert and its epoch trigger.
+  expect(changes.get()!.n - before).toBe(2);
+  expect(store.owners(id!).map((owner) => owner.documentId)).toEqual([1, 3]);
+});
+
+test("reuse restores missing and byte-different vec0 rows, including signed zero", async () => {
+  const db = fixture();
+  const store = await createVectorVariantStore(db, identity);
+  const [alpha, beta, same] = store.pending();
+  const [a, b] = store.write([
+    { owner: alpha!, embedding: new Float32Array([1, 0]) },
+    { owner: beta!, embedding: new Float32Array([0, 1]) },
+  ]);
+  db.run(`DELETE FROM ${store.tableName}`);
+  db.run(
+    `INSERT INTO ${store.tableName}(variant_id, embedding) VALUES (?, ?)`,
+    [a!, new Uint8Array(new Float32Array([1, -0]).buffer)]
+  );
+  expect(store.write([{ owner: beta! }, { owner: same! }])).toEqual([b!, a!]);
+  expect(
+    db
+      .query(`SELECT v.variant_id FROM vector_variants v
+      JOIN ${store.tableName} m ON m.variant_id = v.variant_id
+      WHERE m.embedding = v.embedding ORDER BY v.variant_id`)
+      .all()
+  ).toEqual([{ variant_id: a! }, { variant_id: b! }]);
+});
+
 test("shadow resumes without blessing any legacy vector, including unique owners", async () => {
   const directory = await mkdtemp(join(tmpdir(), "gno-variants-"));
   directories.push(directory);

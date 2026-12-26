@@ -1801,10 +1801,16 @@ collection, and relative-path metadata, sends a content-free
 
 ```http
 GET /api/doc/:id/sections
+GET /api/doc/by-uri/sections?uri=gno%3A%2F%2Fnotes%2Fpilot.md
 ```
 
-Returns the extracted heading/section structure for a document. Shape is
-unchanged: `{ "sections": [ { "anchor", "level", "line", "title" }, ... ] }`.
+Returns the document's headings in order as
+`{ "sections": [ { "anchor", "level", "line", "title" }, ... ] }`.
+
+Pass the URL-encoded document URI to select the exact note when document IDs
+collide. A nonblank `uri` takes precedence over `:id`. An unknown URI returns
+404 without falling back to the ID. With an absent or blank `uri`, the server
+looks up `:id` as a document ID.
 
 ### Create Section Target
 

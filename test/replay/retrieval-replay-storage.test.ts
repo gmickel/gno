@@ -36,6 +36,82 @@ describe("retrieval replay SQLite invalidation", () => {
     await harness.close();
   });
 
+  test("reads the first active duplicate across collections before each candidate", async () => {
+    const { store } = harness;
+    const collections = ["notes", "archive"].map((name) => ({
+      name,
+      path: harness.root,
+      pattern: "**/*.md",
+      include: [],
+      exclude: [],
+    }));
+    expect((await store.syncCollections(collections)).ok).toBe(true);
+    const copy = await harness.indexDocument(
+      "archive",
+      "copy.md",
+      "Alpha decision approved"
+    );
+    const { service } = await harness.buildReceipt({ traceId: "first" });
+    await harness.buildReceipt({ traceId: "second" });
+    const aggregate = await service.export({
+      traceIds: ["first", "second"],
+      format: "qrels",
+    });
+    if (!aggregate.ok) throw new Error(aggregate.error.message);
+    const db = store.getRawDb();
+    db.run("UPDATE documents SET mirror_hash = NULL WHERE id = ?", [copy.id]);
+    const search = store.searchFts.bind(store);
+    store.searchFts = (query, options) => {
+      db.run("UPDATE documents SET active = 0 WHERE id = ?", [copy.id]);
+      return search(query, options);
+    };
+    const replayed = await service.replay(
+      {
+        exportId: aggregate.value.manifest.exportId,
+        candidate: { id: "duplicates", type: "bm25" },
+      },
+      replayDeps()
+    );
+    expect(
+      replayed.ok &&
+        replayed.value.cases.map(
+          ({ qrels }) =>
+            qrels.find((qrel) => qrel.label === "relevant")?.sourceState
+        )
+    ).toEqual(["no_indexed_content", "unchanged"]);
+  });
+
+  test("fails replay on invalid typed metadata even outside the requested hashes", async () => {
+    const { service, exportId } = await harness.buildReceipt();
+    const other = await harness.indexDocument("notes", "other.md", "Unrelated");
+    const { store } = harness;
+    const db = store.getRawDb();
+    db.run("UPDATE documents SET typed_metadata = '{}' WHERE id = ?", [
+      other.id,
+    ]);
+    expect(await store.listReplaySources(new Set())).toEqual({
+      ok: true,
+      value: [],
+    });
+    db.run(
+      "UPDATE documents SET typed_metadata = '[]', active = 0 WHERE id = ?",
+      [other.id]
+    );
+    expect(await store.listReplaySources(new Set())).toMatchObject({
+      ok: false,
+      error: { code: "QUERY_FAILED" },
+    });
+    const replayed = await service.replay(
+      { exportId, candidate: { id: "corrupt", type: "bm25" } },
+      replayDeps()
+    );
+    expect(replayed.ok && replayed.value).toMatchObject({
+      verdict: "unreplayable",
+      reason: "candidate_failed",
+      cases: [{ reason: "candidate_failed", qrels: [] }],
+    });
+  });
+
   test("detects shortened manifest membership after a real trace cascade", async () => {
     const first = await harness.buildReceipt({
       traceId: "cascade-a",
