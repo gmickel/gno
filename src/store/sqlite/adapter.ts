@@ -2759,7 +2759,7 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
       const rows = db
         .query<DbDocumentRow, [string, string]>(
           `SELECT * FROM documents INDEXED BY idx_documents_record_source_path
-           WHERE collection = ? AND record_source_path = ?
+           WHERE collection = CAST(? AS TEXT) AND record_source_path = CAST(? AS TEXT)
            ORDER BY rel_path ASC, id ASC`
         )
         .all(collection, sourcePath);
