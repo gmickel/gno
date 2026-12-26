@@ -2880,26 +2880,54 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
 
   async listActiveDocumentsForBrowse(
     collection?: string
-  ): Promise<StoreResult<DocumentRow[]>> {
+  ): Promise<
+    StoreResult<
+      Pick<
+        DocumentRow,
+        "collection" | "relPath" | "recordSourcePath" | "active"
+      >[]
+    >
+  > {
     try {
       const db = this.ensureOpen();
+      type BrowseRow = Pick<
+        DbDocumentRow,
+        | "collection"
+        | "rel_path"
+        | "record_source_path"
+        | "active"
+        | "typed_metadata"
+      >;
+      const select = `SELECT collection, rel_path, record_source_path, active, typed_metadata
+                      FROM documents`;
       const rows = collection
         ? db
-            .query<DbDocumentRow, [string]>(
-              `SELECT * FROM documents
+            .query<BrowseRow, [string]>(
+              `${select}
                WHERE collection = ? AND active = 1
                ORDER BY rel_path ASC, id ASC`
             )
             .all(collection)
         : db
-            .query<DbDocumentRow, []>(
-              `SELECT * FROM documents
+            .query<BrowseRow, []>(
+              `${select}
                WHERE active = 1
                ORDER BY collection ASC, rel_path ASC, id ASC`
             )
             .all();
 
-      return ok(rows.map(mapDocumentRow));
+      return ok(
+        rows.map((row) => {
+          // Keep mapDocumentRow's corruption check even though Browse omits metadata.
+          if (row.typed_metadata) parseStoredTypedMetadata(row.typed_metadata);
+          return {
+            collection: row.collection,
+            relPath: row.rel_path,
+            recordSourcePath: row.record_source_path,
+            active: row.active === 1,
+          };
+        })
+      );
     } catch (cause) {
       return err(
         "QUERY_FAILED",
