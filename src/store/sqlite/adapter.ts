@@ -81,6 +81,7 @@ import type {
   MemoryEligibleDocument,
   MemoryEligibleDocumentsOptions,
   MigrationResult,
+  ReplaySource,
   RetrievalTraceAppendResult,
   RetrievalTraceBundle,
   RetrievalTraceCursor,
@@ -1961,6 +1962,49 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
     return getStoredTraceExportBundle(this.ensureOpen(), exportId);
   }
 
+  async listReplaySources(
+    sourceHashes: ReadonlySet<string>
+  ): Promise<StoreResult<ReplaySource[]>> {
+    try {
+      // Keep the full listing's scan order and validate unrelated metadata
+      // in the same snapshot, even for a case with only URI/docid targets.
+      const rows = this.ensureOpen()
+        .query<
+          Pick<
+            DbDocumentRow,
+            "source_hash" | "mirror_hash" | "active" | "typed_metadata"
+          >,
+          [string]
+        >(
+          `SELECT source_hash, mirror_hash, active, typed_metadata
+           FROM documents NOT INDEXED
+           WHERE typed_metadata IS NOT NULL
+              OR source_hash IN (SELECT value FROM json_each(?))`
+        )
+        .all(JSON.stringify([...sourceHashes]));
+      const sources: ReplaySource[] = [];
+      for (const row of rows) {
+        if (row.typed_metadata) parseStoredTypedMetadata(row.typed_metadata);
+        if (sourceHashes.has(row.source_hash)) {
+          sources.push({
+            sourceHash: row.source_hash,
+            mirrorHash: row.mirror_hash,
+            active: row.active === 1,
+          });
+        }
+      }
+      return ok(sources);
+    } catch (cause) {
+      return err(
+        "QUERY_FAILED",
+        cause instanceof Error
+          ? cause.message
+          : "Failed to list replay sources",
+        cause
+      );
+    }
+  }
+
   async getOrCreateRetrievalTraceRedactionSecret(): Promise<
     StoreResult<string>
   > {
@@ -2732,6 +2776,32 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
     }
   }
 
+  /** Collision planning reserves logical paths, including inactive documents. */
+  async listCollisionRelPaths(
+    collection: string
+  ): Promise<StoreResult<string[]>> {
+    try {
+      const rows = this.ensureOpen()
+        .query<Pick<DbDocumentRow, "rel_path" | "typed_metadata">, [string]>(
+          "SELECT rel_path, typed_metadata FROM documents WHERE collection = ?"
+        )
+        .all(collection);
+      return ok(
+        rows.map((row) => {
+          // Fail before planning a write on the same invalid rows as mapDocumentRow.
+          if (row.typed_metadata) parseStoredTypedMetadata(row.typed_metadata);
+          return row.rel_path;
+        })
+      );
+    } catch (cause) {
+      return err(
+        "QUERY_FAILED",
+        cause instanceof Error ? cause.message : "Failed to list documents",
+        cause
+      );
+    }
+  }
+
   async listActiveDirectChildSourcePaths(
     collection: string,
     dirRelPath: string,
@@ -2880,26 +2950,54 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
 
   async listActiveDocumentsForBrowse(
     collection?: string
-  ): Promise<StoreResult<DocumentRow[]>> {
+  ): Promise<
+    StoreResult<
+      Pick<
+        DocumentRow,
+        "collection" | "relPath" | "recordSourcePath" | "active"
+      >[]
+    >
+  > {
     try {
       const db = this.ensureOpen();
+      type BrowseRow = Pick<
+        DbDocumentRow,
+        | "collection"
+        | "rel_path"
+        | "record_source_path"
+        | "active"
+        | "typed_metadata"
+      >;
+      const select = `SELECT collection, rel_path, record_source_path, active, typed_metadata
+                      FROM documents`;
       const rows = collection
         ? db
-            .query<DbDocumentRow, [string]>(
-              `SELECT * FROM documents
+            .query<BrowseRow, [string]>(
+              `${select}
                WHERE collection = ? AND active = 1
                ORDER BY rel_path ASC, id ASC`
             )
             .all(collection)
         : db
-            .query<DbDocumentRow, []>(
-              `SELECT * FROM documents
+            .query<BrowseRow, []>(
+              `${select}
                WHERE active = 1
                ORDER BY collection ASC, rel_path ASC, id ASC`
             )
             .all();
 
-      return ok(rows.map(mapDocumentRow));
+      return ok(
+        rows.map((row) => {
+          // Keep mapDocumentRow's corruption check even though Browse omits metadata.
+          if (row.typed_metadata) parseStoredTypedMetadata(row.typed_metadata);
+          return {
+            collection: row.collection,
+            relPath: row.rel_path,
+            recordSourcePath: row.record_source_path,
+            active: row.active === 1,
+          };
+        })
+      );
     } catch (cause) {
       return err(
         "QUERY_FAILED",
@@ -6266,7 +6364,11 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
       let visitedOverflow = false;
       let frontierOverflow = false;
       let depthOverflow = false;
-      for (let depth = 1; depth <= maxDepth + 1; depth += 1) {
+      for (
+        let depth = 1;
+        previous.length > 0 && depth <= maxDepth + 1;
+        depth += 1
+      ) {
         const rows = levelQuery(depth).all(
           JSON.stringify(previous.map((row) => [row.doc_id, row.path])),
           JSON.stringify([...visited]),
@@ -7286,29 +7388,29 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
               configuredJson
             );
 
-      // Chunks of active documents only (deduplicated by canonical chunk);
-      // content_chunks keeps rows of deleted documents until cleanup.
-      const chunkCount =
-        db
-          .query<{ count: number }, [string | null, string | null]>(
-            `
-            SELECT COUNT(*) as count
-            FROM content_chunks
-            WHERE mirror_hash IN (
-              SELECT mirror_hash FROM documents
-              WHERE active = 1 AND mirror_hash IS NOT NULL
-                AND (? IS NULL OR collection IN (SELECT value FROM json_each(?)))
-            )
-          `
-          )
-          .get(configuredJson, configuredJson)?.count ?? 0;
-
-      // Embedding backlog: skip legacy content_vectors scan when variantStatus is present.
-      const embeddingBacklog = variantStatus
-        ? variantStatus.backlog
+      // The legacy join yields one row per active canonical chunk, including
+      // chunks with no fresh vector. Verified variants supply their own backlog.
+      const { total: chunkCount, backlog: embeddingBacklog } = variantStatus
+        ? {
+            total:
+              db
+                .query<{ count: number }, [string | null, string | null]>(
+                  `
+                  SELECT COUNT(*) as count
+                  FROM content_chunks
+                  WHERE mirror_hash IN (
+                    SELECT mirror_hash FROM documents
+                    WHERE active = 1 AND mirror_hash IS NOT NULL
+                      AND (? IS NULL OR collection IN (SELECT value FROM json_each(?)))
+                  )
+                `
+                )
+                .get(configuredJson, configuredJson)?.count ?? 0,
+            backlog: variantStatus.backlog,
+          }
         : (db
             .query<
-              { count: number },
+              { total: number; backlog: number },
               [
                 string | null,
                 string | null,
@@ -7332,14 +7434,14 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
                 ))
                 GROUP BY mirror_hash, seq
               )
-              SELECT COUNT(*) AS count
+              SELECT COUNT(*) AS total,
+                     COUNT(*) FILTER (WHERE mv.mirror_hash IS NULL) AS backlog
               FROM active_mirrors am
               JOIN content_chunks c ON c.mirror_hash = am.mirror_hash
               LEFT JOIN matching_vectors mv
                 ON mv.mirror_hash = c.mirror_hash
                 AND mv.seq = c.seq
                 AND mv.embedded_at >= c.created_at
-              WHERE mv.mirror_hash IS NULL
             `
             )
             .get(
@@ -7348,7 +7450,7 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
               embedModel,
               embedModel,
               embedFingerprint
-            )?.count ?? 0);
+            ) ?? { total: 0, backlog: 0 });
 
       // Recent errors (last 24h)
       const recentErrorsRow = db

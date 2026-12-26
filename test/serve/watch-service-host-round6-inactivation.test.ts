@@ -11,8 +11,7 @@ import type { CollectionSyncResult } from "../../src/ingestion";
 import type { DocumentRow } from "../../src/store/types";
 
 import { defaultSyncService } from "../../src/ingestion";
-import { CollectionWatchService } from "../../src/serve/watch-service";
-import { safeRm } from "../helpers/cleanup";
+import { useWatchClock } from "./helpers/watch-clock";
 import { portableWatchOptions } from "./helpers/watch-portable-fixtures";
 import {
   coll,
@@ -23,6 +22,8 @@ import {
   statefulInactiveStore,
   stubStore,
 } from "./helpers/watch-service-round6-fixtures";
+
+const clock = useWatchClock();
 
 installWatchServiceSyncReset();
 
@@ -54,7 +55,7 @@ describe("inactivateAbsentSources error surfaces", () => {
       expect(result.files?.[0]?.errorCode).toBe("QUERY_FAILED");
       expect(result.files?.[0]?.status).not.toBe("skipped");
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -120,7 +121,7 @@ describe("inactivateAbsentSources error surfaces", () => {
             })),
         })) as typeof defaultSyncService.syncPaths;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         ...portableWatchOptions(),
         collections: [coll("notes", root)],
         eventBus: null,
@@ -133,16 +134,16 @@ describe("inactivateAbsentSources error surfaces", () => {
         }),
       });
       service.start();
-      await Bun.sleep(200);
+      await clock.advance(200);
       await unlink(join(root, "gone.md"));
       cb?.("rename", "gone.md");
-      await Bun.sleep(1_800);
+      await clock.advance(1_800);
       expect(inactivateCalls).toBeGreaterThanOrEqual(2);
       expect(getDocCalls).toBeGreaterThanOrEqual(2);
       expect(inactive).toContain("gone.md");
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -169,7 +170,7 @@ describe("inactivateAbsentSources error surfaces", () => {
       expect(result.files?.[0]?.errorCode).toBe("QUERY_FAILED");
       expect(result.files?.[0]?.errorMessage).toContain("backlink");
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -197,7 +198,7 @@ describe("inactivateAbsentSources error surfaces", () => {
         true
       );
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -255,7 +256,7 @@ describe("inactivateAbsentSources error surfaces", () => {
       // Deduped paths — no duplicate markInactive entries.
       expect(new Set(inactive).size).toBe(inactive.length);
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 });
@@ -309,7 +310,7 @@ describe("edge failure retains watcher authority", () => {
             })),
         })) as typeof defaultSyncService.syncPaths;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         ...portableWatchOptions(),
         collections: [coll("notes", root)],
         eventBus: null,
@@ -327,10 +328,10 @@ describe("edge failure retains watcher authority", () => {
         }),
       });
       service.start();
-      await Bun.sleep(200);
+      await clock.advance(200);
       await unlink(join(root, "gone.md"));
       cb?.("rename", "gone.md");
-      await Bun.sleep(1_800);
+      await clock.advance(1_800);
       expect(inactivateCalls).toBeGreaterThanOrEqual(2);
       expect(inactive).toContain("gone.md");
       expect(
@@ -341,7 +342,7 @@ describe("edge failure retains watcher authority", () => {
       expect(service.getState().queuedCollections).toEqual([]);
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 });
