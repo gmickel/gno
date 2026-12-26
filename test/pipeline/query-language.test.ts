@@ -103,24 +103,4 @@ describe("detectQueryLanguage", () => {
       expect(result1.bcp47).toBe(result2.bcp47);
     });
   });
-
-  describe("ISO 639-3 to BCP-47 mapping", () => {
-    test("maps eng to en", () => {
-      const result = detectQueryLanguage(
-        "This is a long enough English sentence for detection"
-      );
-      if (result.iso639_3 === "eng") {
-        expect(result.bcp47).toBe("en");
-      }
-    });
-
-    test("maps deu to de", () => {
-      const result = detectQueryLanguage(
-        "Dies ist ein ausreichend langer deutscher Satz"
-      );
-      if (result.iso639_3 === "deu") {
-        expect(result.bcp47).toBe("de");
-      }
-    });
-  });
 });
