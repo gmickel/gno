@@ -2051,6 +2051,9 @@ export interface StorePort {
     }
   ): Promise<StoreResult<DocumentRow[]>>;
 
+  /** Match the stored URI literally, in the same order as listDocuments(). */
+  listDocumentsByUriPrefix(prefix: string): Promise<StoreResult<DocumentRow[]>>;
+
   /**
    * List documents with pagination support.
    * Returns documents and total count for efficient browsing.

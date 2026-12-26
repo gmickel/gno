@@ -288,6 +288,9 @@ const WHITESPACE_REGEX = /\s+/;
 const SINGLE_LINE_QUERY_PATTERN = /[\r\n]/;
 const DOUBLE_QUOTE_PATTERN = /"/g;
 const DOC_EDGE_TYPE_PATTERN = /^[a-z][a-z0-9_]*$/;
+const PRINTABLE_ASCII_URI = /^[ -~]+$/;
+// On a shuffled 100k index, range reads beat scans at 4k matches but lost at 8k.
+const URI_INDEX_MATCH_LIMIT = 4096;
 
 /**
  * Effective physical source path for watcher fallback queries.
@@ -3109,6 +3112,52 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
         cause instanceof Error
           ? cause.message
           : "Failed to get documents by docids",
+        cause
+      );
+    }
+  }
+
+  async listDocumentsByUriPrefix(
+    prefix: string
+  ): Promise<StoreResult<DocumentRow[]>> {
+    // Canonical paths are percent-encoded. Keep JS semantics for other input,
+    // including prefixes ending partway through a surrogate pair.
+    if (!PRINTABLE_ASCII_URI.test(prefix)) {
+      const docs = await this.listDocuments();
+      return docs.ok
+        ? ok(docs.value.filter((d) => d.uri.startsWith(prefix)))
+        : docs;
+    }
+
+    try {
+      const db = this.ensureOpen();
+      // BINARY collation: the first key past "live/" is "live0".
+      const upper =
+        prefix.slice(0, -1) +
+        String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1);
+      const range = "uri >= ? AND uri < ?";
+      // A bounded covering-index probe avoids random table reads and sorting
+      // full rows for broad scopes. It never limits the result set.
+      const broad = db
+        .query<{ found: number }, [string, string]>(
+          `SELECT 1 AS found FROM documents WHERE ${range} LIMIT 1 OFFSET ${URI_INDEX_MATCH_LIMIT}`
+        )
+        .get(prefix, upper);
+      // Preserve table order for ties in the callers' stable locale sort.
+      const rows = db
+        .query<DbDocumentRow, [string, string]>(
+          `SELECT * FROM documents ${broad ? "NOT INDEXED" : ""}
+           WHERE ${range} ORDER BY id`
+        )
+        .all(prefix, upper);
+
+      return ok(
+        rows.filter((row) => row.uri.startsWith(prefix)).map(mapDocumentRow)
+      );
+    } catch (cause) {
+      return err(
+        "QUERY_FAILED",
+        cause instanceof Error ? cause.message : "Failed to list documents",
         cause
       );
     }
