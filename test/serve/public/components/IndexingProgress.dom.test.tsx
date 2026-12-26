@@ -1,3 +1,4 @@
+import "../../../helpers/happy-dom";
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 
 import {

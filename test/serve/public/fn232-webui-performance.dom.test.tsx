@@ -1,3 +1,4 @@
+import "../../helpers/happy-dom";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
 import type { BrowseTreeNode } from "../../../src/serve/browse-tree";

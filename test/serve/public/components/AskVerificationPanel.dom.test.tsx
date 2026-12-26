@@ -1,3 +1,4 @@
+import "../../../helpers/happy-dom";
 import { describe, expect, mock, test } from "bun:test";
 
 import type { AskVerification } from "../../../../src/serve/public/components/AskVerificationPanel";

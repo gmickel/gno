@@ -70,6 +70,9 @@ and fails when anything escapes the sweep.
 Import React Testing Library functions from `test/helpers/dom.tsx`. It sets up
 `happy-dom` before `screen` and `userEvent` bind to the document. A test that
 only needs browser globals can use a side-effect import of the same helper.
+When a test imports both helper functions and UI components statically,
+put a side-effect import of `test/helpers/happy-dom.ts` first. Radix chooses
+its layout hook when the component module loads.
 
 ```typescript
 import { renderWithUser, screen } from "../../helpers/dom";

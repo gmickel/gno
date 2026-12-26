@@ -1,3 +1,4 @@
+import "../../helpers/happy-dom";
 import { expect, test } from "bun:test";
 import { useState } from "react";
 
