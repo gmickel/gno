@@ -446,6 +446,88 @@ describe("document change journal", () => {
     expect(after.ok && after.value.changes[0]?.sequence).toBe(5);
   });
 
+  test("scans one row across a gap only when count alone needs one eviction", async () => {
+    const db = adapter.getRawDb();
+    const now = Date.now();
+    db.exec(`
+      WITH RECURSIVE rows(value) AS (
+        SELECT 11 UNION ALL SELECT value + 1 FROM rows WHERE value < 270
+      )
+      INSERT INTO document_changes (
+        sequence, document_id, collection, change_kind, observed_at_ms, byte_size
+      )
+      SELECT value, value, 'notes', 'create', ${now}, 1 FROM rows;
+      UPDATE document_change_journal_state
+      SET last_sequence = 270, retained_entries = 260, retained_bytes = 260;
+    `);
+    const fetched: number[] = [];
+    const query = db.query.bind(db);
+    db.query = ((sql: string) => {
+      const statement = query(sql);
+      if (!sql.includes("SELECT sequence, byte_size")) return statement;
+      return {
+        all(after: number, limit: number) {
+          const rows = statement.all(after, limit);
+          fetched.push(rows.length);
+          return rows;
+        },
+      };
+    }) as typeof db.query;
+
+    const single = await adapter.enforceDocumentChangeRetention(
+      { maxAgeDays: 1, maxEntries: 259, maxBytes: 260 },
+      now
+    );
+    expect(single.ok && single.value).toEqual({
+      deleted: 1,
+      remainingEntries: 259,
+      remainingBytes: 259,
+      earliestCursor: encodeDocumentChangeCursor(11),
+    });
+    expect(fetched).toEqual([1]);
+
+    // Count is one over again, but age and bytes require a second batch.
+    db.run(
+      "UPDATE document_changes SET observed_at_ms = ? WHERE sequence = 268",
+      [now - DAY_MS]
+    );
+    const combined = await adapter.enforceDocumentChangeRetention(
+      { maxAgeDays: 1, maxEntries: 258, maxBytes: 1 },
+      now
+    );
+    expect(combined.ok && combined.value).toEqual({
+      deleted: 258,
+      remainingEntries: 1,
+      remainingBytes: 1,
+      earliestCursor: encodeDocumentChangeCursor(269),
+    });
+    expect(fetched).toEqual([1, 256, 3]);
+  });
+
+  test("rolls a count-cap eviction back when the counter update fails", async () => {
+    await adapter.upsertDocument(document("first.md", "a"));
+    await adapter.upsertDocument(document("second.md", "b"));
+    const db = adapter.getRawDb();
+    const before = await adapter.listDocumentChanges();
+    expect(before.ok && before.value.changes).toHaveLength(2);
+    const state = db.query("SELECT * FROM document_change_journal_state");
+    const counters = state.get();
+    db.exec(`
+      CREATE TRIGGER fail_retention BEFORE UPDATE OF retention_floor
+      ON document_change_journal_state BEGIN SELECT RAISE(FAIL, 'counter failure'); END;
+    `);
+    const result = await adapter.enforceDocumentChangeRetention(
+      { maxAgeDays: 1, maxEntries: 1, maxBytes: 1024 * 1024 },
+      Date.now()
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "QUERY_FAILED", message: "counter failure" },
+    });
+    expect(state.get()).toEqual(counters);
+    expect(await adapter.listDocumentChanges()).toEqual(before);
+  });
+
   test("enforces a no-op policy at retained-journal scale without scanning rows into JavaScript", async () => {
     const db = adapter.getRawDb();
     const observedAtMs = Date.now();
