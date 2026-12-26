@@ -206,6 +206,11 @@ export interface DocumentRow {
   updatedAt: string;
 }
 
+export type ReplaySource = Pick<
+  DocumentRow,
+  "sourceHash" | "mirrorHash" | "active"
+>;
+
 /** Minimal persisted record identity used by export snapshot reconciliation. */
 export interface StoredRecordState {
   recordKey: string;
@@ -1833,6 +1838,11 @@ export interface StorePort {
     exportId: string
   ): Promise<StoreResult<RetrievalTraceExportBundle | null>>;
 
+  /** Match across collections in listDocuments order, retaining its metadata validation. */
+  listReplaySources?(
+    sourceHashes: ReadonlySet<string>
+  ): Promise<StoreResult<ReplaySource[]>>;
+
   /** Durable random index-local secret used only to redact metadata labels. */
   getOrCreateRetrievalTraceRedactionSecret(): Promise<StoreResult<string>>;
 
@@ -2040,6 +2050,9 @@ export interface StorePort {
       eligibility?: DocumentEligibilityOptions;
     }
   ): Promise<StoreResult<DocumentRow[]>>;
+
+  /** Match the stored URI literally, in the same order as listDocuments(). */
+  listDocumentsByUriPrefix(prefix: string): Promise<StoreResult<DocumentRow[]>>;
 
   /**
    * List documents with pagination support.

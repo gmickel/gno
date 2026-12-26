@@ -1,0 +1,26 @@
+---
+id: skip-identical-vector-mirror-writes-on-reuse
+title: Skip identical vector mirror writes on reuse
+---
+
+## Goal
+
+Avoid deleting and reinserting a byte-identical v1 search mirror row when an owner binds to an existing vector.
+
+## Acceptance Criteria
+
+- R1. Measure actual directory renames, cross-collection reuse and partial edits against explicit writes and small controls. Report operation counts and latency.
+- R2. [inferred] Preserve missing and malformed input errors, exact BLOB equality, repair when missing or unequal, transactions, leases, dirty-state maintenance, variant and owner checks, v2 maps, quantization, activation, retrieval ranks and ties across scopes.
+- R3. Run isolated focused and full tests with public workflow verification. Leave a separate measured PR open for approval.
+
+## Boundaries
+
+Only reuse where search is available and the caller supplied no embedding. No new schema or change to transfer or deletion semantics. No merge.
+
+## Decision Context
+
+On 1,000 synthetic Markdown notes with 3,000 reusable chunks, an isolated rename and reindex fell from 962 to 840 ms. The independent challenge found matching v2 and retrieval behavior, including ties and byte repairs.
+
+## Open Questions
+
+None.
