@@ -56,9 +56,11 @@ do not substitute for them. Evalite remains opt-in.
 
 ## Cache
 
-- Bun packages cached per-OS with lockfile hash
-- Auto-invalidates when `bun.lock` changes
-- Falls back to partial cache on lockfile change
+CI test jobs run `bun install --frozen-lockfile` without transferring Bun’s
+package cache. On all three hosted platforms, restoring and saving that cache
+cost more at the median than it saved during installation. The Linux and macOS
+package smoke tests still cache the pinned embedding model. The publish
+workflow keeps its separate Bun package cache step.
 
 ## Windows Optimizations
 
