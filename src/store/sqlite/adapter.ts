@@ -4133,16 +4133,33 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
     query: string,
     options: FtsSearchOptions = {}
   ): Promise<StoreResult<FtsResult[]>> {
-    try {
-      const db = this.ensureOpen();
-      const limit = options.limit ?? 20;
-      const builtQuery = buildFts5Query(query, { anyTerm: options.anyTerm });
-      if (!builtQuery.ok) {
-        return err("INVALID_INPUT", builtQuery.error);
-      }
+    const limit = options.limit ?? 20;
+    const useNameBoost = Boolean(options.nameBoost) && limit > 0;
+    // Keep complex scopes on the shared eligibility path. In particular,
+    // malformed metadata on a non-match must still fail a filtered search.
+    const narrowExclusions =
+      options.exclude?.length &&
+      !options.filter &&
+      !options.categories?.length &&
+      !options.author &&
+      !options.semanticMetadata &&
+      !options.excludeMetadata &&
+      !options.chunkLanguage &&
+      options.allowedMirrorHashes === undefined &&
+      options.relPathPrefix === undefined &&
+      !options.tagsAll?.length &&
+      !options.tagsAny?.length &&
+      !options.since &&
+      !options.until &&
+      !options.memoryScopesAny?.length &&
+      !options.excludeSuperseded;
 
-      const eligible = buildEligibleDocumentQuery(options, db);
-      const useNameBoost = Boolean(options.nameBoost) && limit > 0;
+    function readRows(db: Database, match: string) {
+      const eligible = buildEligibleDocumentQuery(
+        options,
+        db,
+        narrowExclusions ? match : undefined
+      );
 
       // Document-level FTS search using an FTS-first CTE to keep collection and
       // metadata filters from degrading the query plan into a broad scan.
@@ -4263,16 +4280,27 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
       }
 
       const queryParams = [
-        builtQuery.query,
+        match,
         ...eligible.params,
         limit,
         ...(useNameBoost ? [FTS5_NAME_BOOST.candidateLimit] : []),
         ...(options.chunkLanguage ? [options.chunkLanguage] : []),
         useNameBoost ? limit + FTS5_NAME_BOOST.candidateLimit : limit,
       ];
-      const allRows = db
-        .query<FtsRow, (string | number)[]>(sql)
-        .all(...queryParams);
+      return db.query<FtsRow, (string | number)[]>(sql).all(...queryParams);
+    }
+
+    try {
+      const db = this.ensureOpen();
+      const builtQuery = buildFts5Query(query, { anyTerm: options.anyTerm });
+      if (!builtQuery.ok) {
+        return err("INVALID_INPUT", builtQuery.error);
+      }
+
+      // The exclusion scan and ranking must see the same MATCH rowids.
+      const allRows = narrowExclusions
+        ? db.transaction(readRows)(db, builtQuery.query)
+        : readRows(db, builtQuery.query);
       // Raw bm25() is negative and rows are best-first.
       // Apply minRelativeScore against raw BM25 scores before name boosting so
       // a boosted top row does not push ordinary rows under the floor and weak
