@@ -1316,10 +1316,13 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
         // config on the same index would wipe it. Only explicit removals do.
         const { remove } = options;
         const removed = new Set(remove === "stale" ? [] : remove);
-        const unlisted = this.queryStaleCollections(
+        const omitted = this.queryStaleCollections(
           db,
           collections.map((c) => c.name)
-        ).filter((c) => remove !== "stale" && !removed.has(c.name));
+        );
+        const unlisted = omitted.filter(
+          (c) => remove !== "stale" && !removed.has(c.name)
+        );
         // Unlisted collections without documents stay too; they only block
         // the sync when they hold indexed documents.
         stale = unlisted.filter((c) => c.documents > 0);
@@ -1327,10 +1330,7 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
           throw new StaleCollectionsError();
         }
         const keep = new Set(unlisted.map((c) => c.name));
-        for (const { name } of this.queryStaleCollections(
-          db,
-          collections.map((c) => c.name)
-        )) {
+        for (const { name } of omitted) {
           if (!keep.has(name)) {
             db.run("DELETE FROM collections WHERE name = ?", [name]);
           }
@@ -1481,13 +1481,23 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
     configured: readonly string[]
   ): StaleCollection[] {
     const listed = new Set(configured);
+    // Skip counts only for names that round-trip through JSON and SQLite.
+    // Keep the Set check for malformed inputs and never call their toJSON.
+    const names = [...listed].filter(
+      (name) =>
+        typeof name === "string" && name.isWellFormed() && !name.includes("\0")
+    );
     return db
-      .query<StaleCollection, []>(
+      .query<StaleCollection, [string]>(
         `SELECT c.name AS name,
            (SELECT COUNT(*) FROM documents d WHERE d.collection = c.name) AS documents
-         FROM collections c ORDER BY c.name`
+         FROM collections c
+         WHERE c.name IS NULL OR c.name NOT IN (
+           SELECT value FROM json_each(?) WHERE type = 'text'
+         )
+         ORDER BY c.name`
       )
-      .all()
+      .all(JSON.stringify(names))
       .filter((c) => !listed.has(c.name));
   }
 
