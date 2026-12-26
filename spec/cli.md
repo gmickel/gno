@@ -2764,7 +2764,10 @@ gno get gno://work/doc.md --from 120 -l 50 --trace-id <traceId>
 
 ### gno multi-get
 
-Retrieve multiple documents by pattern or list.
+Retrieve multiple documents by pattern or list. A collection glob such as
+`notes/live/*.md` matches active document paths within that collection.
+Overlapping references count toward `meta.requested` before duplicate
+references are removed.
 
 **Synopsis:**
 

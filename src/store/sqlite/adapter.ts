@@ -2878,6 +2878,40 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
     }
   }
 
+  async listActiveDocumentPaths(
+    collection: string,
+    directory?: string
+  ): Promise<StoreResult<string[]>> {
+    try {
+      const db = this.ensureOpen();
+      const filters = ["active = 1"];
+      const params: string[] = [];
+      if (collection) {
+        filters.push("collection = ?");
+        params.push(collection);
+      }
+      if (directory) {
+        // In SQLite's binary order, "0" immediately follows "/".
+        filters.push("rel_path >= ? AND rel_path < ?");
+        params.push(`${directory}/`, `${directory}0`);
+      }
+      const rows = db
+        .query<{ rel_path: string }, string[]>(
+          `SELECT rel_path FROM documents WHERE ${filters.join(" AND ")} ORDER BY id`
+        )
+        .all(...params);
+      return ok(rows.map((row) => row.rel_path));
+    } catch (cause) {
+      return err(
+        "QUERY_FAILED",
+        cause instanceof Error
+          ? cause.message
+          : "Failed to list active document paths",
+        cause
+      );
+    }
+  }
+
   async listActiveDocumentsForBrowse(
     collection?: string
   ): Promise<StoreResult<DocumentRow[]>> {

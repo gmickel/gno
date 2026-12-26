@@ -21,6 +21,10 @@ No schema changes or changes to pattern syntax. Preserve MCP’s separate matchi
 
 The SDK took over 400 ms on a synthetic 100,000-document collection with four matches. Explicit references suggest headroom only. A final measurement has to use the same pattern.
 
+For `notes/live/*.md`, projecting active paths alone took 240 ms and compiling minimatch once after finding candidates took 26 ms. A range on the existing collection/path index cut the candidate count from 100,000 to four. Seven interleaved pairs measured SDK medians of 385 ms before and 0.26 ms after. CLI medians at 250,000 documents were 1,068 ms and 75 ms. Returning nearly the whole collection showed much smaller gains, with overlapping SDK timings.
+
+Only short, simple patterns with one literal directory and a leading filename star use the range on POSIX. Keep the active-path scan for Windows and ambiguous syntax. A raw prefix can miss matches after negation, repeated separators or parent traversal. Check complete ordered output and errors on both surfaces, including reverse-alphabetical insertion order and an overlong pattern with and without active paths.
+
 ## Open Questions
 
 None.
