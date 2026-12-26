@@ -4,6 +4,7 @@ import type { RetrievalTraceDetail } from "../../../src/core/retrieval-trace-man
 
 import {
   TraceEvidenceList,
+  TraceLabelForm,
   TracePurgeNotice,
   traceEvidenceSelections,
 } from "../../../src/serve/public/pages/trace-history-detail";
@@ -29,6 +30,22 @@ const detail = {
 } as unknown as RetrievalTraceDetail;
 
 describe("trace history evidence and purge truthfulness", () => {
+  test("shows the selected judgment before the label menu opens", () => {
+    renderWithUser(
+      <TraceLabelForm
+        busy={false}
+        label="relevant"
+        onLabelChange={() => undefined}
+        onSourceHashChange={() => undefined}
+        onSubmit={() => undefined}
+        onTargetRefChange={() => undefined}
+        sourceHash=""
+        targetRef="gno://notes/evidence.md"
+      />
+    );
+    expect(screen.getByRole("combobox").textContent).toBe("Relevant");
+  });
+
   test("selects an exact recorded evidence span for labeling", async () => {
     expect(traceEvidenceSelections(detail)).toEqual([
       {
