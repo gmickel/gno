@@ -11,16 +11,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { Collection } from "../../src/config/types";
+import type { CollectionWatchService } from "../../src/serve/watch-service";
 import type { SqliteAdapter } from "../../src/store/sqlite/adapter";
 
 import { defaultSyncService } from "../../src/ingestion";
-import { CollectionWatchService } from "../../src/serve/watch-service";
-import { safeRm } from "../helpers/cleanup";
+import { useWatchClock } from "./helpers/watch-clock";
 import { portableWatchOptions } from "./helpers/watch-portable-fixtures";
 import {
   createSyncResult,
   installWatchServiceSyncReset,
 } from "./helpers/watch-service-fixtures";
+
+const clock = useWatchClock();
 
 installWatchServiceSyncReset();
 
@@ -100,7 +102,7 @@ describe("idle material config/root change", () => {
         throw new Error("syncPaths must not run on idle start");
       }) as typeof defaultSyncService.syncPaths;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         ...portableWatchOptions(),
         collections: [coll("notes", root)],
         eventBus: null,
@@ -111,12 +113,12 @@ describe("idle material config/root change", () => {
         watchFactory: fakeWatch(() => undefined),
       });
       service.start();
-      await Bun.sleep(400);
+      await clock.advance(400);
       expect(collectionCalls).toBe(0);
       expect(service.getState().queuedCollections).toEqual([]);
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -136,7 +138,7 @@ describe("idle material config/root change", () => {
         });
       }) as typeof defaultSyncService.syncCollection;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         ...portableWatchOptions(),
         collections: [coll("notes", root)],
         eventBus: null,
@@ -148,18 +150,18 @@ describe("idle material config/root change", () => {
         watchFactory: fakeWatch(() => undefined),
       });
       service.start();
-      await Bun.sleep(80);
+      await clock.advance(80);
       expect(collectionCalls).toBe(0);
       service.updateCollections([coll("notes", root)], {
         contentTypeRulesFingerprint: "v2",
       });
-      await Bun.sleep(900);
+      await clock.advance(900);
       expect(collectionCalls).toBeGreaterThanOrEqual(1);
       expect(fps.at(-1)).toBe("v2");
       expect(service.getState().queuedCollections).toEqual([]);
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -182,7 +184,7 @@ describe("idle material config/root change", () => {
         });
       }) as typeof defaultSyncService.syncCollection;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         ...portableWatchOptions(),
         collections: [coll("notes", rootA)],
         eventBus: null,
@@ -193,10 +195,10 @@ describe("idle material config/root change", () => {
         watchFactory: pathWatch(new Map()),
       });
       service.start();
-      await Bun.sleep(80);
+      await clock.advance(80);
       expect(collectionCalls).toBe(0);
       service.updateCollections([coll("notes", rootB)]);
-      await Bun.sleep(900);
+      await clock.advance(900);
       expect(collectionCalls).toBeGreaterThanOrEqual(1);
       expect(seenRoots.some((p) => p === rootB || p.endsWith(rootB))).toBe(
         true
@@ -204,8 +206,7 @@ describe("idle material config/root change", () => {
       expect(service.getState().queuedCollections).toEqual([]);
       await service.dispose();
     } finally {
-      await safeRm(rootA);
-      await safeRm(rootB);
+      await clock.cleanup(rootA, rootB);
     }
   });
 });
@@ -239,7 +240,7 @@ describe("top-level errors retain work", () => {
         });
       }) as typeof defaultSyncService.syncPaths;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         ...portableWatchOptions(),
         collections: [coll("notes", root)],
         eventBus: null,
@@ -267,7 +268,7 @@ describe("top-level errors retain work", () => {
       });
       service.start();
       cb?.("change", null);
-      await Bun.sleep(1_800);
+      await clock.advance(1_800);
       expect(pathCalls).toBeGreaterThanOrEqual(3);
       expect(pathCalls).toBeLessThanOrEqual(6);
       // onSyncComplete once per completed attempt; content success settles once
@@ -283,7 +284,7 @@ describe("top-level errors retain work", () => {
       expect(service.getState().queuedCollections).toEqual([]);
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -314,7 +315,7 @@ describe("top-level errors retain work", () => {
         });
       }) as typeof defaultSyncService.syncCollection;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         ...portableWatchOptions(),
         collections: [coll("notes", rootA)],
         eventBus: null,
@@ -334,9 +335,9 @@ describe("top-level errors retain work", () => {
         watchFactory: pathWatch(new Map()),
       });
       service.start();
-      await Bun.sleep(60);
+      await clock.advance(60);
       service.updateCollections([coll("notes", rootB)]);
-      await Bun.sleep(1_800);
+      await clock.advance(1_800);
       expect(collectionCalls).toBeGreaterThanOrEqual(3);
       expect(collectionCalls).toBeLessThanOrEqual(6);
       // One onSyncComplete per completed attempt; scheduler only on updated.
@@ -345,8 +346,7 @@ describe("top-level errors retain work", () => {
       expect(service.getState().queuedCollections).toEqual([]);
       await service.dispose();
     } finally {
-      await safeRm(rootA);
-      await safeRm(rootB);
+      await clock.cleanup(rootA, rootB);
     }
   });
 });
@@ -380,7 +380,7 @@ describe("ownership after onSyncComplete callbacks", () => {
           files: [{ relPath: "x.md", status: "added" }],
         })) as typeof defaultSyncService.syncCollection;
 
-      service = new CollectionWatchService({
+      service = clock.create({
         ...portableWatchOptions(),
         collections: [coll("notes", rootA)],
         ...bus(eventUris, schedulerPaths),
@@ -397,16 +397,15 @@ describe("ownership after onSyncComplete callbacks", () => {
         }),
       });
       service.start();
-      await Bun.sleep(40);
+      await clock.advance(40);
       cb?.("change", "a.md");
       cb?.("change", "b.md");
-      await Bun.sleep(1_200);
+      await clock.advance(1_200);
       expect(schedulerPaths).not.toContain("a.md");
       expect(eventUris.some((u) => u.includes("a.md"))).toBe(false);
       await service.dispose();
     } finally {
-      await safeRm(rootA);
-      await safeRm(rootB);
+      await clock.cleanup(rootA, rootB);
     }
   });
 
@@ -442,7 +441,7 @@ describe("ownership after onSyncComplete callbacks", () => {
         });
       }) as typeof defaultSyncService.syncCollection;
 
-      service = new CollectionWatchService({
+      service = clock.create({
         ...portableWatchOptions(),
         collections: [coll("notes", rootA)],
         ...bus(eventUris, schedulerPaths),
@@ -459,16 +458,14 @@ describe("ownership after onSyncComplete callbacks", () => {
         watchFactory: pathWatch(new Map()),
       });
       service.start();
-      await Bun.sleep(60);
+      await clock.advance(60);
       service.updateCollections([coll("notes", rootB)]);
-      await Bun.sleep(1_400);
+      await clock.advance(1_400);
       expect(schedulerPaths).not.toContain("ok.md");
       expect(eventUris.some((u) => u.includes("ok.md"))).toBe(false);
       await service.dispose();
     } finally {
-      await safeRm(rootA);
-      await safeRm(rootB);
-      await safeRm(rootC);
+      await clock.cleanup(rootA, rootB, rootC);
     }
   });
 });

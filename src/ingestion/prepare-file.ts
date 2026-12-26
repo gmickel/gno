@@ -120,13 +120,34 @@ export interface PrepareHooks {
   check: (phase: PreparePhase) => PrepareFailure | null;
 }
 
+// Every syntax in parseLinks needs "[" (Markdown, wiki) or "{{" (Logseq
+// block embeds). Only compute code exclusions when a link is possible.
+const linkExclusions = (
+  markdown: string,
+  markdownSource: boolean
+): ExcludedRange[] | null =>
+  markdownSource && (markdown.includes("[") || markdown.includes("{{"))
+    ? getExcludedRanges(markdown)
+    : null;
+
+// An explicit empty list keeps extractDocumentStructure from parsing again.
+const parseFileLinks = (
+  markdown: string,
+  exclusions: ExcludedRange[] | null,
+  lineOffsets?: number[]
+): ParsedLink[] =>
+  exclusions
+    ? parseLinks(
+        markdown,
+        lineOffsets ?? buildLineOffsets(markdown),
+        exclusions
+      )
+    : [];
+
 const toLinkInputs = (
-  parsedLinks: readonly ParsedLink[] | null,
+  parsedLinks: readonly ParsedLink[],
   relPath: string
 ): DocLinkInput[] => {
-  // Only Markdown sources carry links, as in Obsidian: link-shaped text in
-  // code, plain text or converted documents stays searchable prose.
-  if (!parsedLinks) return [];
   const linkInputs: DocLinkInput[] = [];
   for (const link of parsedLinks) {
     let targetRefNorm: string;
@@ -179,9 +200,7 @@ export async function prepareFile(
   let previousRanges: ExcludedRange[] | null = null;
   if (previous) {
     hooks.onPhase("previous revision");
-    previousRanges = request.markdownSource
-      ? getExcludedRanges(previous.markdown)
-      : null;
+    previousRanges = linkExclusions(previous.markdown, request.markdownSource);
     hooks.onPrevious(
       extractDocumentStructure(
         previous.markdown,
@@ -189,7 +208,7 @@ export async function prepareFile(
         previous.dateFields,
         {
           markdownSource: request.markdownSource,
-          excludedRanges: previousRanges ?? undefined,
+          parsedLinks: parseFileLinks(previous.markdown, previousRanges),
         }
       )
     );
@@ -245,29 +264,24 @@ export async function prepareFile(
   hooks.onPhase("code-region detection");
   const markdownSource = artifact.meta.converterId === MARKDOWN_CONVERTER_ID;
   // Unchanged content (a re-ingest) reuses the previous revision's parse.
-  const excludedRanges = !markdownSource
-    ? null
-    : previous && previousRanges && previous.markdown === markdown
+  const excludedRanges =
+    markdownSource && previousRanges && previous?.markdown === markdown
       ? previousRanges
-      : getExcludedRanges(markdown);
+      : linkExclusions(markdown, markdownSource);
   const stopAfterRanges = step("code-region detection");
   if (stopAfterRanges) return { ok: false, error: stopAfterRanges };
 
   hooks.onPhase("change-journal structure");
   const lineOffsets = buildLineOffsets(markdown);
-  const parsedLinks =
-    markdownSource && excludedRanges
-      ? parseLinks(markdown, lineOffsets, excludedRanges)
-      : null;
+  const parsedLinks = parseFileLinks(markdown, excludedRanges, lineOffsets);
   const nextStructure = extractDocumentStructure(
     markdown,
     relPath,
     metadata.dateFields,
     {
       markdownSource,
-      excludedRanges: excludedRanges ?? undefined,
       lineOffsets,
-      parsedLinks: parsedLinks ?? undefined,
+      parsedLinks,
       frontmatter,
     }
   );
@@ -362,17 +376,13 @@ export function projectRelocatedPath(
     request.contentTypeRules,
     frontmatter
   );
-  const excludedRanges = markdownSource ? getExcludedRanges(markdown) : null;
+  const excludedRanges = linkExclusions(markdown, markdownSource);
   const lineOffsets = buildLineOffsets(markdown);
-  const parsedLinks =
-    markdownSource && excludedRanges
-      ? parseLinks(markdown, lineOffsets, excludedRanges)
-      : null;
+  const parsedLinks = parseFileLinks(markdown, excludedRanges, lineOffsets);
   const options = {
     markdownSource,
-    excludedRanges: excludedRanges ?? undefined,
     lineOffsets,
-    parsedLinks: parsedLinks ?? undefined,
+    parsedLinks,
     frontmatter,
   };
   return {
