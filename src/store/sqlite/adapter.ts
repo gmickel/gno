@@ -2732,6 +2732,32 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
     }
   }
 
+  /** Collision planning reserves logical paths, including inactive documents. */
+  async listCollisionRelPaths(
+    collection: string
+  ): Promise<StoreResult<string[]>> {
+    try {
+      const rows = this.ensureOpen()
+        .query<Pick<DbDocumentRow, "rel_path" | "typed_metadata">, [string]>(
+          "SELECT rel_path, typed_metadata FROM documents WHERE collection = ?"
+        )
+        .all(collection);
+      return ok(
+        rows.map((row) => {
+          // Fail before planning a write on the same invalid rows as mapDocumentRow.
+          if (row.typed_metadata) parseStoredTypedMetadata(row.typed_metadata);
+          return row.rel_path;
+        })
+      );
+    } catch (cause) {
+      return err(
+        "QUERY_FAILED",
+        cause instanceof Error ? cause.message : "Failed to list documents",
+        cause
+      );
+    }
+  }
+
   async listActiveDirectChildSourcePaths(
     collection: string,
     dirRelPath: string,

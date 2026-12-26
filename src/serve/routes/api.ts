@@ -184,6 +184,7 @@ import {
   classifyResidentCaptureError,
   executeRequestedResidentCapture,
   executeResidentCapturePlan,
+  listCollectionRelPaths,
   planResidentCapture,
   ResidentCapturePlanError,
   type ResidentCaptureDependencies,
@@ -891,17 +892,6 @@ export async function isPathWithinRoot(
     (!resolvedRelative.startsWith("..") &&
       !nodePath.isAbsolute(resolvedRelative))
   );
-}
-
-async function listCollectionRelPaths(
-  store: Pick<SqliteAdapter, "listDocuments">,
-  collection: string
-): Promise<string[]> {
-  const result = await store.listDocuments(collection);
-  if (!result.ok) {
-    throw new Error(result.error.message);
-  }
-  return result.value.map((entry) => entry.relPath);
 }
 
 const BROWSE_HIDDEN_DIRS = new Set([".git", ".obsidian", "node_modules"]);
@@ -4097,10 +4087,8 @@ export async function handleCreateEditableCopy(
 
   let relPath = body.relPath;
   if (!relPath) {
-    const listResult = await store.listDocuments(targetCollection.name);
-    const existingRelPaths = listResult.ok
-      ? listResult.value.map((entry) => entry.relPath)
-      : [];
+    const listResult = await store.listCollisionRelPaths(targetCollection.name);
+    const existingRelPaths = listResult.ok ? listResult.value : [];
     relPath = deriveEditableCopyRelPath(
       doc.recordSourcePath ?? doc.relPath,
       existingRelPaths

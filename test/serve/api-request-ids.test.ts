@@ -14,6 +14,7 @@ import { acquireWriteLock } from "../../src/core/file-lock";
 import { defaultSyncService } from "../../src/ingestion";
 import {
   handleCreateCapture,
+  handleCreateDoc,
   handleMemoryRemember,
   handleRequestStatus,
   handleUpdateDoc,
@@ -240,6 +241,91 @@ test("an interrupted content-plus-tags save still finishes after a re-sync", asy
   const doc = await h.store.getDocument("notes", "doc.md");
   const rows = await h.store.getTagsForDoc(doc.ok ? (doc.value?.id ?? -1) : -1);
   expect(rows.ok && rows.value.map((row) => row.tag).sort()).toEqual(["fresh"]);
+});
+
+test("opening and capture count inactive logical paths and preserve exact suffix gaps", async () => {
+  const folderPath = "東京";
+  const body = {
+    collection: "notes",
+    title: "Plan!",
+    folderPath,
+    content: "once",
+  };
+  for (const [collection, name] of [
+    ["notes", "plan.md"],
+    ["notes", "Plan-3.md"],
+    ["notes", "plan-4.md"],
+    ["memory", "plan-3.md"],
+  ] as const) {
+    const result = await h.store.upsertDocument({
+      collection,
+      relPath: `${folderPath}/${name}`,
+      recordSourcePath: "archive.csv",
+      sourceHash: name,
+      sourceMime: "text/csv",
+      sourceExt: ".csv",
+      sourceSize: 10,
+      sourceMtime: "2026-01-01T00:00:00Z",
+    });
+    expect(result.ok).toBe(true);
+  }
+  h.store.getRawDb().run("UPDATE documents SET active = 0");
+  await Bun.write(join(h.notes.path, folderPath, "plan-2.md"), "disk only");
+  const opened = await handleCreateDoc(
+    ctx(),
+    h.store,
+    post("/api/docs", { ...body, collisionPolicy: "open_existing" })
+  );
+  expect(await opened.json()).toMatchObject({
+    openedExisting: true,
+    relPath: "東京/plan.md",
+  });
+  const captured = await handleCreateCapture(
+    ctx(),
+    h.store,
+    post("/api/capture", {
+      ...body,
+      collisionPolicy: "create_with_suffix",
+      requestId: "collision-gap",
+    }),
+    { lockPath: h.lockPath }
+  );
+  expect(await captured.json()).toMatchObject({
+    relPath: "東京/plan-3.md",
+    sync: { status: "completed" },
+    request: { status: "committed" },
+  });
+});
+
+test("invalid stored metadata on an unrelated inactive row blocks both create paths", async () => {
+  await seedOp(h, "document-update");
+  h.store
+    .getRawDb()
+    .run("UPDATE documents SET active = 0, typed_metadata = '[]'");
+  const body = { collection: "notes", title: "New", content: "blocked" };
+  const message = "Invalid typed metadata: expected object";
+  const failure = await handleCreateDoc(
+    ctx(),
+    h.store,
+    post("/api/docs", body)
+  ).catch((error: unknown) => error);
+  expect(failure).toEqual(new Error(message));
+  const captured = await handleCreateCapture(
+    ctx(),
+    h.store,
+    post("/api/capture", { ...body, requestId: "blocked" }),
+    { lockPath: h.lockPath }
+  );
+  expect(captured.status).toBe(500);
+  expect(await captured.json()).toMatchObject({
+    error: { code: "RUNTIME", message },
+  });
+  expect(await Bun.file(join(h.notes.path, "new.md")).exists()).toBe(false);
+  const status = await handleRequestStatus(h.store, "blocked");
+  expect(await status.json()).toEqual({
+    requestId: "blocked",
+    status: "not_found",
+  });
 });
 
 describe("REST request IDs", () => {
