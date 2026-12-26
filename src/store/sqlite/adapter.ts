@@ -81,6 +81,7 @@ import type {
   MemoryEligibleDocument,
   MemoryEligibleDocumentsOptions,
   MigrationResult,
+  ReplaySource,
   RetrievalTraceAppendResult,
   RetrievalTraceBundle,
   RetrievalTraceCursor,
@@ -1959,6 +1960,49 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
     exportId: string
   ): Promise<StoreResult<RetrievalTraceExportBundle | null>> {
     return getStoredTraceExportBundle(this.ensureOpen(), exportId);
+  }
+
+  async listReplaySources(
+    sourceHashes: ReadonlySet<string>
+  ): Promise<StoreResult<ReplaySource[]>> {
+    try {
+      // Keep the full listing's scan order and validate unrelated metadata
+      // in the same snapshot, even for a case with only URI/docid targets.
+      const rows = this.ensureOpen()
+        .query<
+          Pick<
+            DbDocumentRow,
+            "source_hash" | "mirror_hash" | "active" | "typed_metadata"
+          >,
+          [string]
+        >(
+          `SELECT source_hash, mirror_hash, active, typed_metadata
+           FROM documents NOT INDEXED
+           WHERE typed_metadata IS NOT NULL
+              OR source_hash IN (SELECT value FROM json_each(?))`
+        )
+        .all(JSON.stringify([...sourceHashes]));
+      const sources: ReplaySource[] = [];
+      for (const row of rows) {
+        if (row.typed_metadata) parseStoredTypedMetadata(row.typed_metadata);
+        if (sourceHashes.has(row.source_hash)) {
+          sources.push({
+            sourceHash: row.source_hash,
+            mirrorHash: row.mirror_hash,
+            active: row.active === 1,
+          });
+        }
+      }
+      return ok(sources);
+    } catch (cause) {
+      return err(
+        "QUERY_FAILED",
+        cause instanceof Error
+          ? cause.message
+          : "Failed to list replay sources",
+        cause
+      );
+    }
   }
 
   async getOrCreateRetrievalTraceRedactionSecret(): Promise<
