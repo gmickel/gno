@@ -41,9 +41,44 @@ None.
 - scope-browser-test-setup
 - skip-unnecessary-link-parsing-on-markdown-tables
 - speed-up-watcher-descendant-lookup
+- advance-mocked-watcher-timers-deterministically
+- lighten-browse-tree-reads
+- narrow-collision-planning-reads
+- stop-sleeping-in-the-indexing-progress-test
+- reuse-docview-outgoing-links-within-one-load
+- trim-replay-source-lookups
+- speed-up-moderate-markdown-link-batches
+- load-quick-switcher-sections-by-uri
+- count-legacy-status-chunks-once
+- avoid-title-probes-without-legacy-vectors
+- skip-empty-graph-edge-staging-work
+- avoid-attachment-scans-for-plain-exports
+- avoid-discarded-work-in-standalone-conversion
+- limit-keyword-exclusion-work-to-eligible-candidates
+- skip-empty-graph-levels
+- avoid-recounting-configured-collections
+- avoid-rewriting-clean-shared-fts-rows
+- avoid-excess-journal-reads-at-the-count-cap
+- skip-identical-vector-mirror-writes-on-reuse
+- reuse-fixed-tag-and-link-statements-during-indexing
+- speed-up-repeated-section-quote-resolution
+- reduce-repeated-provenance-audit-path-checks
+- speed-up-calendar-exception-date-membership
+- reuse-the-private-cli-links-audit-graph
+- narrow-graph-neighbor-lookups-on-small-pages
+- reduce-record-source-lookup-overhead-in-targeted-indexing
+- avoid-image-discovery-when-markdown-has-no-image-marker
 
 ## Goal log
 
 - 2026-12-26 — Started local history analysis preparation and parallel runtime measurement from 8b7bad8b.
 - 2026-12-26 — Measured a 14m21s median successful runtime CI path. Scoped three large-collection runtime experiments, suite sharding and a separate redundant-test change. Require counterexamples before implementation.
 - 2026-12-26 — Reproduced repeated fixture writes and browser startup overhead, compared runner setup times, and scoped two additional runtime experiments on link detection and directory changes.
+- 2026-12-26 — Identified avoidable wall-clock waits in simulated watcher tests. Challenged two narrower store reads with malformed metadata and retained validation as a requirement.
+- 2026-12-26 — Measured UI polling and four additional cost opportunities. Rejected removal of an embedding probe on dimension drift and parked the independent defect.
+- 2026-12-26 — Landed narrow-collision-planning-reads in #405 after all checks. Measured status, graph, collection and conversion costs. Parked a trace export experiment over scope and error-order regressions.
+- 2026-12-26 — Landed lighten-browse-tree-reads in #404 after 17 successful checks. Rejected backlink query fusion after regressions on common names and hubs. Scoped duplicate indexing and journal reads with independent controls. Parked separate stream, index reporting and input validation defects.
+- 2026-12-26 — Landed trim-replay-source-lookups in #410 after 17 checks. The redundant-test PR removed 200 cases, with full-suite times within run-to-run variation. Scoped vector reuse, statement preparation, repeated quotes, provenance path lists and calendar date checks. Rejected skipping a context verification snapshot and parked a separate compilation check.
+- 2026-12-26 — Landed count-legacy-status-chunks-once in #419 on its checked head. Finished full source reads and independent challenges. Parked four further reproduced defects and a separate documentation mismatch. Scoped the remaining measured read optimizations. Ended database discovery after rounds 13 and 14 found no worthwhile change.
+- 2026-12-26 — Landed skip-empty-graph-levels in #420 on a green refreshed head. Completed the first 36 PRs and identified one independent export scan win. All 18,865 audit findings received second readings. The read-only deletion estimate is 8,070 distinct lines. Verified all seven contributor changes together in isolation after resolving a test import, with a 2.90× reduction in the longest local Linux test step.
+- 2026-12-26 — Published 37 PRs including #431. Five cost changes landed. The remaining 32 await merge decisions. Fixed browser import order on #403 and rechecked it with #411. A single isolated three-shard run of seven changes with refreshed weights took 95.580 s across 771 files with 6,604 passes and three skips. Hosted #395 alone went from 14m40s to 5m25s in one comparison.

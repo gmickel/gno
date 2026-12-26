@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { CollectionSyncResult } from "../../src/ingestion";
+import type { CollectionWatchService } from "../../src/serve/watch-service";
 import type { SqliteAdapter } from "../../src/store/sqlite/adapter";
 
 import { defaultSyncService } from "../../src/ingestion";
@@ -21,9 +22,10 @@ import {
   WATCHER_MAX_RETRY_BACKOFF_MS,
   watcherRetryDelayMs,
 } from "../../src/serve/watch-reconciliation";
-import { CollectionWatchService } from "../../src/serve/watch-service";
-import { safeRm } from "../helpers/cleanup";
+import { useWatchClock } from "./helpers/watch-clock";
 import { portableWatchOptions } from "./helpers/watch-portable-fixtures";
+
+const clock = useWatchClock();
 
 const originalSyncPaths = defaultSyncService.syncPaths.bind(defaultSyncService);
 
@@ -78,7 +80,7 @@ async function watchNote(
   ) =>
     await syncPaths(paths)) as unknown as typeof defaultSyncService.syncPaths;
   let emit: ((eventType: string, filename: string | null) => void) | undefined;
-  const service = new CollectionWatchService({
+  const service = clock.create({
     ...portableWatchOptions(),
     collections: [
       {
@@ -109,12 +111,12 @@ async function watchNote(
     ...overrides,
   });
   service.start();
-  await Bun.sleep(60);
+  await clock.advance(60);
   return {
     touch: (name: string | null = "note.md") => emit?.("change", name),
     cleanup: async () => {
       await service.dispose();
-      await safeRm(root);
+      await clock.cleanup(root);
     },
   };
 }
@@ -138,7 +140,7 @@ describe("watcher retry backoff", () => {
       watch.touch();
       // Attempts at ~0, +0.5 s, +1.5 s, then +3.5 s. A fixed 500 ms retry
       // would have made five or six attempts in this window.
-      await Bun.sleep(2_700);
+      await clock.advance(2_700);
       expect(calls).toBeGreaterThanOrEqual(2);
       expect(calls).toBeLessThanOrEqual(3);
     } finally {
@@ -156,12 +158,12 @@ describe("watcher retry backoff", () => {
     try {
       watch.touch();
       // ~0 fail, +0.5 s fail, +1.5 s success; nothing runs after the success.
-      await Bun.sleep(2_000);
+      await clock.advance(2_000);
       expect(calls).toBe(3);
       watch.touch();
       // Fails at once; after a reset the retry follows 500 ms later, not 2 s.
       // The next retry is not due until +1.5 s, so 1 s leaves room both ways.
-      await Bun.sleep(1_000);
+      await clock.advance(1_000);
       expect(calls).toBe(5);
     } finally {
       await watch.cleanup();
@@ -177,10 +179,10 @@ describe("watcher retry backoff", () => {
     try {
       watch.touch();
       // Attempts at ~0, +0.5 s, +1.5 s; the next retry is not due until +3.5 s.
-      await Bun.sleep(1_800);
+      await clock.advance(1_800);
       watch.touch("other.md");
       // A held-back edit would wait for the +3.5 s retry, 1.7 s from now.
-      await Bun.sleep(800);
+      await clock.advance(800);
       expect(synced.some((paths) => paths.includes("other.md"))).toBe(true);
     } finally {
       await watch.cleanup();
@@ -191,16 +193,16 @@ describe("watcher retry backoff", () => {
     const synced: string[][] = [];
     const watch = await watchNote(async (paths) => {
       synced.push(paths);
-      await Bun.sleep(200);
+      await clock.gate(new Promise((resolve) => setTimeout(resolve, 200)));
       return paths.includes("note.md") ? failed() : syncResult();
     });
     try {
       watch.touch();
       // Two failed passes put the next retry 1 s after the second one.
-      await Bun.sleep(900);
+      await clock.advance(900);
       // The second failing pass is in flight now; edit another file meanwhile.
       watch.touch("other.md");
-      await Bun.sleep(500);
+      await clock.advance(500);
       expect(synced.some((paths) => paths.includes("other.md"))).toBe(true);
     } finally {
       await watch.cleanup();
@@ -234,7 +236,7 @@ describe("watcher retry backoff", () => {
       watch.touch(null);
       // Attempts at ~0, +0.5 s, +1.5 s, then +3.5 s. A fixed 500 ms retry
       // would have made five or six attempts in this window.
-      await Bun.sleep(2_700);
+      await clock.advance(2_700);
       expect(storeCalls).toBeGreaterThanOrEqual(2);
       expect(storeCalls).toBeLessThanOrEqual(3);
     } finally {
