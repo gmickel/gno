@@ -15,7 +15,7 @@ import {
   LinkIcon,
   Loader2Icon,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { apiFetch } from "../hooks/use-api";
 import { cn } from "../lib/utils";
@@ -55,6 +55,7 @@ interface LinksResponse {
   meta: {
     docid: string;
     totalLinks: number;
+    resolutionAvailable: boolean;
   };
 }
 
@@ -67,6 +68,8 @@ export interface OutgoingLinksPanelProps {
   defaultOpen?: boolean;
   /** Callback when user clicks an internal link */
   onNavigate?: (uri: string) => void;
+  /** Supply the preview once per load. Panel retries stay independent. */
+  onWikiLinks?: (links: OutgoingLink[]) => void;
 }
 
 /** Loading skeleton */
@@ -210,39 +213,72 @@ export function OutgoingLinksPanel({
   className,
   defaultOpen = true,
   onNavigate,
+  onWikiLinks,
 }: OutgoingLinksPanelProps) {
   const [isOpen, setIsOpen] = useState(defaultOpen);
   const [links, setLinks] = useState<OutgoingLink[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const load = useRef<AbortController | null>(null);
 
   // Fetch links for the document
-  const fetchLinks = useCallback(async () => {
-    if (!docId) {
-      setLinks([]);
+  const fetchLinks = useCallback(
+    async (initial = false) => {
+      const signal = load.current?.signal;
+      if (!signal || signal.aborted) return;
+      if (!docId) {
+        setLinks([]);
+        setLoading(false);
+        return;
+      }
+
+      setLoading(true);
+      setError(null);
+
+      const url = `/api/doc/${encodeURIComponent(docId)}/links`;
+      const {
+        data,
+        error: fetchError,
+        outcomeUnknown,
+      } = await apiFetch<LinksResponse>(url, { signal });
+      if (signal.aborted) return;
+
+      if (fetchError || !Array.isArray(data?.links)) {
+        setError(fetchError ?? "Failed to load links");
+      } else {
+        setLinks(data.links);
+      }
       setLoading(false);
-      return;
-    }
 
-    setLoading(true);
-    setError(null);
+      if (!initial || !onWikiLinks) return;
+      if (data?.meta?.resolutionAvailable && Array.isArray(data.links)) {
+        onWikiLinks(data.links.filter((link) => link.linkType === "wiki"));
+        return;
+      }
 
-    const url = `/api/doc/${encodeURIComponent(docId)}/links`;
-    const { data, error: fetchError } = await apiFetch<LinksResponse>(url);
-
-    if (fetchError || !data) {
-      setError(fetchError ?? "Failed to load links");
-      setLoading(false);
-      return;
-    }
-
-    setLinks(data.links);
-    setLoading(false);
-  }, [docId]);
+      // A mixed lookup can fail while wiki-only succeeds. Leave definitive
+      // rejections (including resident policy changes) for an explicit retry.
+      if (fetchError && !outcomeUnknown) return;
+      const { data: wiki } = await apiFetch<LinksResponse>(`${url}?type=wiki`, {
+        signal,
+      });
+      if (
+        !signal.aborted &&
+        wiki?.meta?.resolutionAvailable &&
+        Array.isArray(wiki.links)
+      ) {
+        onWikiLinks(wiki.links);
+      }
+    },
+    [docId, onWikiLinks]
+  );
 
   // Fetch on mount and when docId changes
   useEffect(() => {
-    void fetchLinks();
+    const controller = new AbortController();
+    load.current = controller;
+    void fetchLinks(true);
+    return () => controller.abort();
   }, [fetchLinks]);
 
   // Count broken links
