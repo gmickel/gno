@@ -26,6 +26,13 @@ export function applyGraphEdges(
       PRIMARY KEY(src_doc_id, dst_doc_id, edge_type, source)
     )`);
     db.run("DELETE FROM graph_edge_application");
+    if (edges.length === 0 && sources.length === 1 && sourceIds?.length === 1) {
+      db.query("DELETE FROM doc_edges WHERE src_doc_id = ? AND source = ?").run(
+        sourceIds[0]!,
+        sources[0]!
+      );
+      return 0;
+    }
     const stage = db.query(`INSERT INTO graph_edge_application
       (src_doc_id, dst_doc_id, edge_type, confidence, source) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(src_doc_id, dst_doc_id, edge_type, source) DO UPDATE SET confidence=excluded.confidence`);
