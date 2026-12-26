@@ -19,15 +19,16 @@ import type { SqliteAdapter } from "../../src/store/sqlite/adapter";
 
 import { defaultSyncService } from "../../src/ingestion";
 import { classifyDirtyHints } from "../../src/serve/watch-reconciliation";
-import { CollectionWatchService } from "../../src/serve/watch-service";
 import {
   applyPendingForceFlags,
   emptyPending,
   queueDirtyHint,
   takePending,
 } from "../../src/serve/watch-service-state";
-import { safeRm } from "../helpers/cleanup";
+import { useWatchClock } from "./helpers/watch-clock";
 import { portableWatchOptions } from "./helpers/watch-portable-fixtures";
+
+const clock = useWatchClock();
 
 function createCollection(
   name: string,
@@ -118,7 +119,7 @@ describe("durable forceFallback / overflow", () => {
         });
       }) as typeof defaultSyncService.syncPaths;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         ...portableWatchOptions(),
         collections: [createCollection("notes", root)],
         eventBus: null,
@@ -165,11 +166,11 @@ describe("durable forceFallback / overflow", () => {
       service.start();
       watcherCallback?.("rename", "doc.md.tmp");
       // Two failed classifications back off: attempts at ~0, +0.5 s, +1.5 s.
-      await Bun.sleep(2_200);
+      await clock.advance(2_200);
       expect(seen.some((batch) => batch.includes("doc.md"))).toBe(true);
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -231,7 +232,7 @@ describe("durable forceFallback / overflow", () => {
         });
       }) as typeof defaultSyncService.syncPaths;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         ...portableWatchOptions(),
         collections: [createCollection("notes", root)],
         eventBus: null,
@@ -249,9 +250,9 @@ describe("durable forceFallback / overflow", () => {
         }) as never,
       });
       service.start();
-      await Bun.sleep(80);
+      await clock.advance(80);
       watcherCallback?.("change", "folder.md");
-      await Bun.sleep(1_400);
+      await clock.advance(1_400);
       expect(attempts).toBeGreaterThanOrEqual(2);
       expect(seen.some((batch) => batch.includes("folder.md/child.md"))).toBe(
         true
@@ -259,7 +260,7 @@ describe("durable forceFallback / overflow", () => {
       expect(seen.every((batch) => !batch.includes("folder.md"))).toBe(true);
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 });
@@ -347,7 +348,7 @@ describe("unsupported platform fail-closed", () => {
       }
       expect(pathOps).toEqual([]);
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -398,7 +399,7 @@ describe("generation options freshness", () => {
       await writeFile(join(rootA, "old.md"), "o");
       await writeFile(join(rootB, "new.md"), "n");
       defaultSyncService.syncPaths = (async () => {
-        await firstGate;
+        await clock.gate(firstGate);
         return createSyncResult({
           filesProcessed: 1,
           filesUpdated: 1,
@@ -414,7 +415,7 @@ describe("generation options freshness", () => {
         });
       }) as typeof defaultSyncService.syncCollection;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         ...portableWatchOptions(),
         collections: [createCollection("notes", rootA)],
         eventBus: null,
@@ -436,20 +437,19 @@ describe("generation options freshness", () => {
         }) as never,
       });
       service.start();
-      await Bun.sleep(40);
+      await clock.advance(40);
       callbacks.get(rootA)?.("change", "old.md");
-      await Bun.sleep(200);
+      await clock.advance(200);
       service.updateCollections([createCollection("notes", rootB)], {
         contentTypeRulesFingerprint: "after",
       });
       finishFirst?.();
-      await Bun.sleep(800);
+      await clock.advance(800);
       expect(seenOptions.length).toBeGreaterThanOrEqual(1);
       expect(seenOptions.every((fp) => fp === "after")).toBe(true);
       await service.dispose();
     } finally {
-      await safeRm(rootA);
-      await safeRm(rootB);
+      await clock.cleanup(rootA, rootB);
     }
   });
 });

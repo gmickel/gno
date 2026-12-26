@@ -5,9 +5,7 @@ import type { AskResult, SearchResult } from "../../src/pipeline/types";
 import { formatAsk } from "../../src/cli/commands/ask";
 
 // Helper to create a minimal search result
-function createSearchResult(
-  overrides: Partial<SearchResult> = {}
-): SearchResult {
+function createSearchResult(): SearchResult {
   return {
     docid: "#a1b2c3d4",
     score: 0.85,
@@ -20,7 +18,6 @@ function createSearchResult(
       mime: "text/markdown",
       ext: ".md",
     },
-    ...overrides,
   };
 }
 
@@ -191,49 +188,6 @@ describe("ask command", () => {
 
       expect(output).toContain("Error:");
       expect(output).toContain("Generation failed");
-    });
-  });
-
-  describe("answer generation requirements", () => {
-    test("answer field is optional", () => {
-      const result = createAskResult();
-      expect(result.answer).toBeUndefined();
-      expect(result.meta.answerGenerated).toBe(false);
-    });
-
-    test("citations align with context blocks", () => {
-      const result = createAskResult({
-        answer: "Answer referencing [1] and [2].",
-        citations: [
-          { docid: "#doc1", uri: "gno://work/a.md", startLine: 1, endLine: 5 },
-          { docid: "#doc2", uri: "gno://work/b.md", startLine: 1, endLine: 5 },
-        ],
-      });
-
-      // Citations array should match the numbered references
-      expect(result.citations).toHaveLength(2);
-      expect(result.citations?.[0]?.docid).toBe("#doc1");
-      expect(result.citations?.[1]?.docid).toBe("#doc2");
-    });
-  });
-
-  describe("context size bounds", () => {
-    test("long snippets should be truncated in actual usage", () => {
-      // This tests that the MAX_SNIPPET_CHARS constant is applied
-      // The actual truncation happens in generateGroundedAnswer
-      const longSnippet = "x".repeat(2000);
-      const result = createSearchResult({ snippet: longSnippet });
-
-      // The raw result can have a long snippet
-      expect(result.snippet.length).toBe(2000);
-
-      // When passed to generateGroundedAnswer, it will be truncated
-      // This is tested implicitly by the implementation
-    });
-
-    test("empty snippets are skipped", () => {
-      const result = createSearchResult({ snippet: "" });
-      expect(result.snippet).toBe("");
     });
   });
 });

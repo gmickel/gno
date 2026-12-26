@@ -2865,6 +2865,16 @@ gno ls [<scope>] [--filter <json>] [-n <num>] [--offset <num>] [--json|--files|-
 | `-n, --limit` | integer | Max documents (default 20) |
 | `--offset` | integer | Skip the first N documents |
 
+URI scopes are literal, case-sensitive prefixes of the stored URI, before
+index decoration. For example, `gno://notes/live` includes `live_more.md`,
+while `gno://notes/live/` only includes paths under that directory.
+
+For printable ASCII URI prefixes (including percent escapes), the CLI and SDK
+parse stored typed metadata only for matching URIs, before checking whether
+each row is active. Corrupt stored metadata on a matching row fails the listing
+even if that row is inactive or no filter was supplied. Raw non-ASCII or control
+characters retain the full read, so corruption elsewhere can still fail it.
+
 Active documents are listed in URI order. With `--filter`, only documents whose
 typed metadata satisfies the predicate are listed; documents with invalid or
 not-yet-extracted metadata never match, including under negated predicates.

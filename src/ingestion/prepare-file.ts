@@ -47,6 +47,7 @@ export interface PreviousRevision {
 }
 
 export interface PrepareFileRequest {
+  convertOnly?: false;
   input: ConvertInput;
   /** Extension used for path-based content-type inference. */
   metadataExt: string;
@@ -62,6 +63,11 @@ export interface PrepareFileRequest {
   markdownSource: boolean;
   previous: PreviousRevision | null;
 }
+
+/** Standalone conversion has no previous revision or indexing parameters. */
+export type FileRequest =
+  | PrepareFileRequest
+  | { convertOnly: true; input: ConvertInput; previous?: never };
 
 export interface PreparedFile {
   artifact: ConversionArtifact;
@@ -84,6 +90,11 @@ export interface PrepareFailure {
 export type PrepareOutcome =
   | { ok: true; value: PreparedFile }
   | { ok: false; error: PrepareFailure };
+
+/** Both kinds of job return at least the converted artifact. */
+export type FileOutcome =
+  | PrepareOutcome
+  | { ok: true; value: { artifact: ConversionArtifact } };
 
 /** Named steps, in order; reported as progress and in overrun messages. */
 export const PREPARE_PHASES = [
@@ -109,13 +120,34 @@ export interface PrepareHooks {
   check: (phase: PreparePhase) => PrepareFailure | null;
 }
 
+// Every syntax in parseLinks needs "[" (Markdown, wiki) or "{{" (Logseq
+// block embeds). Only compute code exclusions when a link is possible.
+const linkExclusions = (
+  markdown: string,
+  markdownSource: boolean
+): ExcludedRange[] | null =>
+  markdownSource && (markdown.includes("[") || markdown.includes("{{"))
+    ? getExcludedRanges(markdown)
+    : null;
+
+// An explicit empty list keeps extractDocumentStructure from parsing again.
+const parseFileLinks = (
+  markdown: string,
+  exclusions: ExcludedRange[] | null,
+  lineOffsets?: number[]
+): ParsedLink[] =>
+  exclusions
+    ? parseLinks(
+        markdown,
+        lineOffsets ?? buildLineOffsets(markdown),
+        exclusions
+      )
+    : [];
+
 const toLinkInputs = (
-  parsedLinks: readonly ParsedLink[] | null,
+  parsedLinks: readonly ParsedLink[],
   relPath: string
 ): DocLinkInput[] => {
-  // Only Markdown sources carry links, as in Obsidian: link-shaped text in
-  // code, plain text or converted documents stays searchable prose.
-  if (!parsedLinks) return [];
   const linkInputs: DocLinkInput[] = [];
   for (const link of parsedLinks) {
     let targetRefNorm: string;
@@ -145,11 +177,19 @@ const toLinkInputs = (
   return linkInputs;
 };
 
-/** Prepare one file for persistence; see the module comment. */
-export async function prepareFile(
+/** Indexing needs the full preparation. Standalone conversion stops at the mirror. */
+export function prepareFile(
   request: PrepareFileRequest,
   hooks: PrepareHooks
-): Promise<PrepareOutcome> {
+): Promise<PrepareOutcome>;
+export function prepareFile(
+  request: FileRequest,
+  hooks: PrepareHooks
+): Promise<FileOutcome>;
+export async function prepareFile(
+  request: FileRequest,
+  hooks: PrepareHooks
+): Promise<FileOutcome> {
   const { input, previous } = request;
   const relPath = input.relativePath;
   const step = (phase: PreparePhase): PrepareFailure | null =>
@@ -160,9 +200,7 @@ export async function prepareFile(
   let previousRanges: ExcludedRange[] | null = null;
   if (previous) {
     hooks.onPhase("previous revision");
-    previousRanges = request.markdownSource
-      ? getExcludedRanges(previous.markdown)
-      : null;
+    previousRanges = linkExclusions(previous.markdown, request.markdownSource);
     hooks.onPrevious(
       extractDocumentStructure(
         previous.markdown,
@@ -170,7 +208,7 @@ export async function prepareFile(
         previous.dateFields,
         {
           markdownSource: request.markdownSource,
-          excludedRanges: previousRanges ?? undefined,
+          parsedLinks: parseFileLinks(previous.markdown, previousRanges),
         }
       )
     );
@@ -191,11 +229,13 @@ export async function prepareFile(
     };
   }
   const artifact = converted.value;
-  const markdown = artifact.markdown;
   const stopAfterConversion = step("conversion");
   if (stopAfterConversion) return { ok: false, error: stopAfterConversion };
 
+  if (request.convertOnly) return { ok: true, value: { artifact } };
+
   hooks.onPhase("metadata extraction");
+  const markdown = artifact.markdown;
   const frontmatter = parseFrontmatterDetails(markdown);
   const metadata = extractDocumentMetadata(
     markdown,
@@ -224,29 +264,24 @@ export async function prepareFile(
   hooks.onPhase("code-region detection");
   const markdownSource = artifact.meta.converterId === MARKDOWN_CONVERTER_ID;
   // Unchanged content (a re-ingest) reuses the previous revision's parse.
-  const excludedRanges = !markdownSource
-    ? null
-    : previous && previousRanges && previous.markdown === markdown
+  const excludedRanges =
+    markdownSource && previousRanges && previous?.markdown === markdown
       ? previousRanges
-      : getExcludedRanges(markdown);
+      : linkExclusions(markdown, markdownSource);
   const stopAfterRanges = step("code-region detection");
   if (stopAfterRanges) return { ok: false, error: stopAfterRanges };
 
   hooks.onPhase("change-journal structure");
   const lineOffsets = buildLineOffsets(markdown);
-  const parsedLinks =
-    markdownSource && excludedRanges
-      ? parseLinks(markdown, lineOffsets, excludedRanges)
-      : null;
+  const parsedLinks = parseFileLinks(markdown, excludedRanges, lineOffsets);
   const nextStructure = extractDocumentStructure(
     markdown,
     relPath,
     metadata.dateFields,
     {
       markdownSource,
-      excludedRanges: excludedRanges ?? undefined,
       lineOffsets,
-      parsedLinks: parsedLinks ?? undefined,
+      parsedLinks,
       frontmatter,
     }
   );
@@ -341,17 +376,13 @@ export function projectRelocatedPath(
     request.contentTypeRules,
     frontmatter
   );
-  const excludedRanges = markdownSource ? getExcludedRanges(markdown) : null;
+  const excludedRanges = linkExclusions(markdown, markdownSource);
   const lineOffsets = buildLineOffsets(markdown);
-  const parsedLinks =
-    markdownSource && excludedRanges
-      ? parseLinks(markdown, lineOffsets, excludedRanges)
-      : null;
+  const parsedLinks = parseFileLinks(markdown, excludedRanges, lineOffsets);
   const options = {
     markdownSource,
-    excludedRanges: excludedRanges ?? undefined,
     lineOffsets,
-    parsedLinks: parsedLinks ?? undefined,
+    parsedLinks,
     frontmatter,
   };
   return {

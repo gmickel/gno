@@ -1,7 +1,12 @@
-import { fireEvent, screen } from "@testing-library/react";
 import { beforeEach, expect, mock, spyOn, test } from "bun:test";
 
-import { apiError, apiOk, renderWithUser } from "../../../helpers/dom";
+import {
+  fireEvent,
+  screen,
+  apiError,
+  apiOk,
+  renderWithUser,
+} from "../../../helpers/dom";
 
 const source = '<script>alert("source")</script>\nKeep exact bytes.\n';
 const apiFetch = mock(

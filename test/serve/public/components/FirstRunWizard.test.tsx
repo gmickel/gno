@@ -1,3 +1,5 @@
+// Radix caches its layout hook here, even when this file only renders server markup.
+import "../../../helpers/dom";
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 

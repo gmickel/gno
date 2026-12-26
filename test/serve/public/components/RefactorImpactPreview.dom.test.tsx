@@ -4,7 +4,6 @@
  * @module test/serve/public/components/RefactorImpactPreview.dom.test
  */
 
-import { screen } from "@testing-library/react";
 import { describe, expect, mock, test } from "bun:test";
 
 import type { FileRefactorPreviewPlan } from "../../../../src/core/file-refactors";
@@ -13,7 +12,7 @@ import {
   FILE_REFACTOR_MUTATION_BOUNDARY,
   FILE_REFACTOR_SCHEMA_VERSION,
 } from "../../../../src/core/file-refactors";
-import { renderWithUser } from "../../../helpers/dom";
+import { screen, renderWithUser } from "../../../helpers/dom";
 
 function samplePlan(
   overrides: Partial<FileRefactorPreviewPlan> = {}
