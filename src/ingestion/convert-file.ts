@@ -2,8 +2,8 @@
  * Convert one file to the Markdown GNO would index for it, with nothing
  * persisted (`gno convert`, SDK `convertFile`).
  *
- * The file goes through the indexing path: extension MIME detection and the
- * record-adapter check, then a sniffed MIME and `prepareFile` in the
+ * The file shares indexing's conversion path: extension MIME detection and the
+ * record-adapter check, then a sniffed MIME and conversion in the
  * terminable file processor under the default time and memory budget. The
  * Markdown and mirror hash therefore equal what `gno update` stores for the
  * same bytes. No config, index, store or cache is read or written.
@@ -17,14 +17,12 @@ import { stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 
 import { getDefaultMimeDetector } from "../converters/mime";
-import { markdownConverter } from "../converters/native/markdown";
 import { getDefaultPipeline } from "../converters/pipeline";
 import { DEFAULT_LIMITS } from "../converters/types";
 import {
   defaultConversionMemoryMb,
   prepareInProcessor,
 } from "./file-processor";
-import { DEFAULT_CHUNK_PARAMS } from "./types";
 
 export const CONVERT_SCHEMA_VERSION = "convert@1.0";
 
@@ -140,12 +138,7 @@ export async function convertFile(path: string): Promise<ConvertFileOutcome> {
         ext,
         limits: { ...DEFAULT_LIMITS },
       },
-      metadataExt: ext,
-      contentTypeRules: [],
-      chunkParams: DEFAULT_CHUNK_PARAMS,
-      memoryManaged: false,
-      markdownSource: markdownConverter.canHandle(mime, ext),
-      previous: null,
+      convertOnly: true,
     },
     {
       timeoutMs: DEFAULT_LIMITS.timeoutMs,

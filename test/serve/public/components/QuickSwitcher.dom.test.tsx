@@ -1,10 +1,16 @@
-import { screen } from "@testing-library/react";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { RECENT_DOCS_STORAGE_KEY } from "../../../../src/serve/public/lib/navigation-state";
-import { apiOk, renderWithUser } from "../../../helpers/dom";
+import {
+  act,
+  screen,
+  apiError,
+  apiOk,
+  renderWithUser,
+} from "../../../helpers/dom";
 
-const apiFetch = mock(async (..._args: unknown[]) => apiOk<unknown>({}));
+type ApiResult = { data: unknown; error: string | null };
+const apiFetch = mock((..._args: unknown[]): Promise<ApiResult> => apiOk({}));
 
 void mock.module("../../../../src/serve/public/hooks/use-api", () => ({
   apiFetch,
@@ -55,13 +61,10 @@ describe("QuickSwitcher DOM interactions", () => {
   test("shows core actions even before typing", async () => {
     apiFetch.mockImplementation(async (...args: unknown[]) => {
       const endpoint = typeof args[0] === "string" ? args[0] : "";
-      if (endpoint.startsWith("/api/doc?uri=")) {
-        return apiOk({
-          docid: "doc-1",
-          uri: "file:///tmp/notes/alpha.md",
-        });
-      }
-      if (endpoint === "/api/doc/doc-1/sections") {
+      if (
+        endpoint ===
+        "/api/doc/by-uri/sections?uri=file%3A%2F%2F%2Ftmp%2Fnotes%2Falpha.md"
+      ) {
         return apiOk({
           sections: [
             { anchor: "intro", level: 2, line: 4, title: "Intro" },
@@ -90,6 +93,7 @@ describe("QuickSwitcher DOM interactions", () => {
     expect(screen.getByText("Duplicate current note")).toBeTruthy();
     expect(screen.getByText("Project Note")).toBeTruthy();
     expect(screen.getByText("Intro")).toBeTruthy();
+    expect(apiFetch).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByText("Home"));
   });
@@ -201,13 +205,10 @@ describe("QuickSwitcher DOM interactions", () => {
   test("keeps visible section matches ahead of generic actions", async () => {
     apiFetch.mockImplementation(async (...args: unknown[]) => {
       const endpoint = typeof args[0] === "string" ? args[0] : "";
-      if (endpoint.startsWith("/api/doc?uri=")) {
-        return apiOk({
-          docid: "doc-1",
-          uri: "file:///tmp/notes/weekly.md",
-        });
-      }
-      if (endpoint === "/api/doc/doc-1/sections") {
+      if (
+        endpoint ===
+        "/api/doc/by-uri/sections?uri=file%3A%2F%2F%2Ftmp%2Fnotes%2Fweekly.md"
+      ) {
         return apiOk({
           sections: [
             {
@@ -253,5 +254,80 @@ describe("QuickSwitcher DOM interactions", () => {
       '[cmdk-item][data-selected="true"]'
     );
     expect(selected?.textContent).toContain("Weekly Risks");
+  });
+
+  test("uses the same URI for sections and jumps, without the page fragment", async () => {
+    const { QuickSwitcher } =
+      await import("../../../../src/serve/public/components/QuickSwitcher");
+    const uri = encodeURIComponent(
+      "gno://notes/Über%20%23%3F%26%2B.md?index=work"
+    );
+    apiFetch.mockImplementationOnce(() =>
+      apiOk({
+        sections: [
+          { anchor: "setup", level: 2, line: 2, title: "Setup" },
+          { anchor: "setup-2", level: 2, line: 6, title: "Setup" },
+        ],
+      })
+    );
+    const navigate = mock(() => undefined);
+    const { user } = renderWithUser(
+      <QuickSwitcher
+        location={`/doc?view=source&uri=${uri}#setup`}
+        navigate={navigate}
+        onCreateNote={() => undefined}
+        onOpenChange={() => undefined}
+        open
+      />
+    );
+    const headings = await screen.findAllByText("Setup");
+    expect(apiFetch.mock.calls).toEqual([
+      [`/api/doc/by-uri/sections?uri=${uri}`],
+    ]);
+    await user.click(headings[1]!);
+    expect(navigate).toHaveBeenCalledWith(
+      `/doc?uri=${uri}&view=rendered#setup-2`
+    );
+  });
+
+  test("ignores stale sections after navigation and reopening, and clears them on failure", async () => {
+    const { QuickSwitcher } =
+      await import("../../../../src/serve/public/components/QuickSwitcher");
+    const palette = (uri: string, open = true) => (
+      <QuickSwitcher
+        location={`/doc?uri=${encodeURIComponent(uri)}`}
+        navigate={() => undefined}
+        onCreateNote={() => undefined}
+        onOpenChange={() => undefined}
+        open={open}
+      />
+    );
+    const headings = (title: string) =>
+      apiOk({ sections: [{ anchor: title, level: 1, line: 1, title }] });
+    const first = Promise.withResolvers<ApiResult>();
+    const second = Promise.withResolvers<ApiResult>();
+    apiFetch
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise)
+      .mockImplementationOnce(() => headings("Current"))
+      .mockImplementationOnce(() => apiError("Collection policy changed"));
+
+    const a = "gno://notes/a.md";
+    const b = "gno://notes/b.md";
+    const { rerender } = renderWithUser(palette("  "));
+    expect(apiFetch).not.toHaveBeenCalled();
+    rerender(palette(a));
+    rerender(palette(b));
+    rerender(palette(b, false));
+    rerender(palette(b));
+    expect(await screen.findByText("Current")).toBeTruthy();
+    await act(async () => {
+      first.resolve(await headings("Previous"));
+      second.resolve(await headings("Closed"));
+    });
+    expect(screen.getByText("Current")).toBeTruthy();
+    await act(async () => rerender(palette(a)));
+    expect(screen.queryByText("Sections")).toBeNull();
+    expect(apiFetch).toHaveBeenCalledTimes(4);
   });
 });
