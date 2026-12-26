@@ -1,0 +1,38 @@
+---
+id: reduce-gno-runtime-and-development-costs
+title: Reduce GNO runtime and development costs
+---
+
+## Goal
+
+Reduce the time and resources GNO users and contributors spend waiting. Publish one independently verifiable change per distinct improvement and a separate report on redundant code.
+
+## Acceptance Criteria
+
+- R1. Use project-scoped development history to identify CPU, memory and capacity constraints. After that audit, quantify tool waits, accounting for concurrent calls, and investigate tenfold improvements. Rank measured changes by gain and risk. Start the corresponding PR descriptions with COMPUTE WINS or TOOL CALL WINS.
+- R2. Measure runtime bottlenecks across startup, rendering, networking, database, memory and background work. Test adverse conditions and rank results under 10WH (10x Win Hunt).
+- R3. Audit every source and test file against an evidence-based catalog. Independently challenge each finding and report distinct removable lines, locations, risks and real defects without changing code for this audit.
+- R4. Assess service cost and latency. Independently challenge proposed savings before building. Measure each surviving change separately, follow checks and feedback, and repeat database discovery until two consecutive rounds have no shippable results.
+- R5. Run ten full baseline suites and review thirty days of CI and local failures. Protect tests that caught defects. Classify remaining tests and measure removal of redundant coverage in one PR, including CI wall time.
+- R6. Target at least 2× faster CI, aiming for 4×. Compare parallelism, T3 Code and available providers. Begin each CI PR with CI Win and give measured times, projected 30-day time and cost differences and risk.
+- R7. [inferred] Keep before and after results comparable, identify uncertainty and count overlapping improvements only once.
+
+## Boundaries
+
+Use isolated GNO data. Keep private history, identities and bills out of repository artifacts. Preserve correctness, coverage of real risks and supported platforms. No billing, authentication, migration or data deletion changes may land without separate consent. No release or deployment.
+
+## Decision Context
+
+Work in waves with independent worktrees. Record child IDs as measurements establish shippable changes. Evidence gathering, counterexamples and the read-only audit do not themselves change code.
+
+## Open Questions
+
+None.
+
+## Children
+
+Pending baseline measurements.
+
+## Goal log
+
+- 2026-12-26 — Started local history analysis preparation and parallel runtime measurement from 8b7bad8b.
