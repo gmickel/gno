@@ -64,6 +64,9 @@ None.
 - speed-up-repeated-section-quote-resolution
 - reduce-repeated-provenance-audit-path-checks
 - speed-up-calendar-exception-date-membership
+- reuse-the-private-cli-links-audit-graph
+- narrow-graph-neighbor-lookups-on-small-pages
+- reduce-record-source-lookup-overhead-in-targeted-indexing
 
 ## Goal log
 
@@ -75,3 +78,4 @@ None.
 - 2026-12-26 — Landed narrow-collision-planning-reads in #405 after all checks. Measured status, graph, collection and conversion costs. Parked a trace export experiment over scope and error-order regressions.
 - 2026-12-26 — Landed lighten-browse-tree-reads in #404 after 17 successful checks. Rejected backlink query fusion after regressions on common names and hubs. Scoped duplicate indexing and journal reads with independent controls. Parked separate stream, index reporting and input validation defects.
 - 2026-12-26 — Landed trim-replay-source-lookups in #410 after 17 checks. The redundant-test PR removed 200 cases, with full-suite times within run-to-run variation. Scoped vector reuse, statement preparation, repeated quotes, provenance path lists and calendar date checks. Rejected skipping a context verification snapshot and parked a separate compilation check.
+- 2026-12-26 — Landed count-legacy-status-chunks-once in #419 on its checked head. Finished full source reads and independent challenges. Parked four further reproduced defects and a separate documentation mismatch. Scoped the remaining measured read optimizations. Ended database discovery after rounds 13 and 14 found no worthwhile change.
