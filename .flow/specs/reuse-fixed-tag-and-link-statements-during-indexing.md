@@ -21,6 +21,8 @@ Use cached statements for only the measured fixed operations. No insertion marke
 
 Independent tests favored statement reuse over skipping empty setters. On 1,500 plain notes the update handler measured 496 to 464 ms. There is no reduction in database trips.
 
+Across Bun 1.4.2 and 1.5.0, reuse was faster in 113 of 120 paired updates adding 500 or 1,500 notes. For 1,500 additions, three statement objects handled 4,500 executions with the same bindings and 9,003 nested transactions. Unchanged scans and 32-note additions showed no reliable speedup. The largest paired median increase in peak memory was 3.3 MiB with default settings and 6.0 MiB with caching disabled.
+
 ## Open Questions
 
 None.

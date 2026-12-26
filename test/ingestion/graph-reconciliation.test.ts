@@ -147,6 +147,59 @@ test("1001-document no-op skips global reads and outside unresolved references u
   }
 }, 30_000);
 
+test("tag and link cleanup rebinds the document and source after rollback", async () => {
+  const fixture = await openFixture();
+  const { store, collections } = fixture;
+  try {
+    await fixture.write({
+      "targets/a.md": "---\ntags: [alpha]\n---\n[[B]]\n",
+      "targets/b.md": "---\ntags: [beta]\n---\n[[A]]\n",
+    });
+    await new SyncService().syncAll(collections, store);
+    const a = await store.getDocument("targets", "a.md");
+    const b = await store.getDocument("targets", "b.md");
+    if (!a.ok || !a.value || !b.ok || !b.value)
+      throw new Error("Missing notes");
+    const first = a.value.id;
+    const second = b.value.id;
+    const clear = async (id: number) => {
+      expect((await store.setDocTags(id, [], "frontmatter")).ok).toBe(true);
+      expect((await store.setDocLinks(id, [], "parsed")).ok).toBe(true);
+    };
+    const state = store
+      .getRawDb()
+      .query("SELECT dirty, in_progress FROM graph_projection_state");
+    const rollback = await store.withTransaction(async () => {
+      await clear(first);
+      expect(state.get()).toEqual({ dirty: 1, in_progress: 1 });
+      throw new Error("abort cleanup");
+    });
+    expect(rollback).toMatchObject({
+      ok: false,
+      error: { message: "abort cleanup" },
+    });
+    expect(state.get()).toEqual({ dirty: 0, in_progress: 0 });
+
+    await store.setDocTags(second, ["keep"], "user");
+    await clear(second);
+    expect(state.get()).toEqual({ dirty: 1, in_progress: 1 });
+    expect(await store.getTagsForDoc(first)).toEqual({
+      ok: true,
+      value: [{ tag: "alpha", source: "frontmatter" }],
+    });
+    expect(await store.getLinksForDoc(first)).toMatchObject({
+      value: [{ targetRef: "B" }],
+    });
+    expect(await store.getTagsForDoc(second)).toEqual({
+      ok: true,
+      value: [{ tag: "keep", source: "user" }],
+    });
+    expect(await store.getLinksForDoc(second)).toEqual({ ok: true, value: [] });
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("configuration, version and incomplete inventory select full recovery", async () => {
   const fixture = await openFixture();
   const { store, collections } = fixture;
