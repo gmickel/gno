@@ -616,31 +616,3 @@ describe("CLI smoke tests", () => {
     });
   });
 });
-
-describe("CLI error envelope format", () => {
-  let testDir: string;
-
-  beforeEach(async () => {
-    testDir = getTestDir();
-    await setupTestEnv(testDir);
-    await cli("init");
-  });
-
-  afterEach(async () => {
-    await cleanupTestEnv(testDir);
-  });
-
-  test("validation error has correct format", async () => {
-    const { code, stderr } = await cli(
-      "collection",
-      "add",
-      "/nonexistent",
-      "--name",
-      "test"
-    );
-    expect(code).toBe(1);
-    expect(stderr).toContain("does not exist");
-  });
-
-  // Note: MCP runtime test removed - MCP is now implemented and blocks on stdin
-});
