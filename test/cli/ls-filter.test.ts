@@ -9,6 +9,8 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import type { LsResponse as LsJson } from "../../src/cli/commands/ls";
+
 import { runCli } from "../../src/cli/run";
 import { safeRm } from "../helpers/cleanup";
 import { assertValid, loadSchema } from "../spec/schemas/validator";
@@ -57,16 +59,6 @@ async function cli(...args: string[]) {
 
 const note = (status: string, title: string) =>
   `---\ntitle: ${title}\ngno:\n  metadata:\n    status: ${status}\n    project: [atlas]\n---\n\n# ${title}\n`;
-
-interface LsJson {
-  documents: Array<{ docid: string; uri: string }>;
-  meta: {
-    total: number;
-    returned: number;
-    offset: number;
-    warnings?: Array<{ code: string; message: string }>;
-  };
-}
 
 const lsJson = async (...args: string[]): Promise<LsJson> => {
   const result = await cli("ls", ...args, "--json");
@@ -242,4 +234,182 @@ describe("SDK list({ filter })", () => {
       await client.close();
     }
   }, 60_000);
+});
+
+describe("literal URI listing on a named index", () => {
+  const indexName = "prefix";
+  const root = "gno://work/";
+  const paths = [
+    "livez",
+    "live_more",
+    "Live/other",
+    "live/A.md.bak",
+    "live/a.md",
+    "live/A.md",
+    "live/A.md",
+    "live/_one",
+    "live/%25",
+    "live/%C3%A9",
+    "live/two%20words",
+    "live/inactive",
+    "live/pending",
+    "live/invalid",
+    "outside/pending",
+    "outside/invalid",
+  ];
+  let client: Awaited<ReturnType<typeof createGnoClient>>;
+
+  beforeAll(async () => {
+    client = await createGnoClient({ indexName });
+    const db = new Database(client.dbPath);
+    try {
+      const insert = db.query(`INSERT INTO documents
+        (collection, rel_path, source_hash, source_mime, source_ext, source_size,
+         source_mtime, docid, uri, active, ingest_version, typed_metadata,
+         metadata_error, record_source_path)
+        VALUES ('work', ?, 'hash', 'text/markdown', '.md', 1, '2026-01-01',
+                ?, ?, ?, ?, '{}', ?, ?)`);
+      for (const [i, path] of paths.entries()) {
+        insert.run(
+          `row-${i}.md`,
+          `#${i.toString(16).padStart(8, "0")}`,
+          root + path,
+          path.endsWith("inactive") ? 0 : 1,
+          path.endsWith("pending") ? 6 : 7,
+          path.endsWith("invalid") || path.endsWith("inactive")
+            ? "invalid"
+            : null,
+          path === "live/A.md" ? "records.jsonl" : null
+        );
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+  afterAll(async () => {
+    await client.close();
+  });
+
+  test("both surfaces agree with filtering the full sorted listing before pagination", async () => {
+    const cliAll = await lsJson("--index", indexName);
+    const sdkAll = await client.list();
+    expect(cliAll.meta.total).toBe(paths.length - 1);
+    expect(sdkAll.meta).toEqual(cliAll.meta);
+    const isRecord = (d: { uri: string }) =>
+      d.uri === "gno://work/live/A.md?index=prefix";
+    expect(
+      cliAll.documents.filter(isRecord).map((d) => d.source.relPath)
+    ).toEqual(["row-5.md", "row-6.md"]);
+    expect(
+      sdkAll.documents.filter(isRecord).map((d) => d.source.relPath)
+    ).toEqual(["records.jsonl", "records.jsonl"]);
+    for (const suffix of [
+      "",
+      "live",
+      "live/",
+      "Live",
+      "live_",
+      "live/A.md",
+      "live/%",
+      "live/%C",
+      "live/%C3%A9",
+      "live/é",
+      "live/two ",
+      "live/A.md?index=prefix",
+    ]) {
+      const scope = root + suffix;
+      for (const offset of [0, 2, 30]) {
+        const limit = 4;
+        const page = (all: LsJson) => {
+          const matches = all.documents.filter((d) =>
+            d.uri.split("?")[0]?.startsWith(scope)
+          );
+          const documents = matches.slice(offset, offset + limit);
+          return {
+            documents,
+            meta: { total: matches.length, returned: documents.length, offset },
+          };
+        };
+        expect(
+          await lsJson(
+            scope,
+            "--index",
+            indexName,
+            "-n",
+            String(limit),
+            ...(offset ? ["--offset", String(offset)] : [])
+          )
+        ).toEqual(page(cliAll));
+        expect(await client.list({ scope, limit, offset })).toEqual(
+          page(sdkAll)
+        );
+      }
+    }
+  });
+
+  test("negation counts only active, in-scope metadata gaps", async () => {
+    const scope = `${root}live/`;
+    const meta = {
+      total: 8,
+      returned: 8,
+      offset: 0,
+      warnings: [
+        {
+          code: "METADATA_COVERAGE_INCOMPLETE",
+          message:
+            "Typed metadata coverage is incomplete: 1 documents need re-ingestion and 1 have invalid metadata within the listing scope.",
+        },
+      ],
+    };
+    expect(
+      (await lsJson(scope, "--index", indexName, "--filter", NOT_DRAFT)).meta
+    ).toEqual(meta);
+    expect(
+      (await client.list({ scope, filter: JSON.parse(NOT_DRAFT) })).meta
+    ).toEqual(meta);
+  });
+
+  test("invalid SDK URI scopes still fail validation", async () => {
+    for (const scope of ["gno://", "gno://work"]) {
+      const result = await client
+        .list({ scope })
+        .catch((error: unknown) => error);
+      expect(result).toMatchObject({ code: "VALIDATION" });
+    }
+  });
+});
+
+test("URI listings map only scoped rows and never truncate broad prefixes", async () => {
+  const indexName = "broad";
+  const client = await createGnoClient({ indexName });
+  try {
+    const db = new Database(client.dbPath);
+    try {
+      db.exec(`WITH RECURSIVE ids(i) AS (
+          SELECT 0 UNION ALL SELECT i + 1 FROM ids WHERE i < 4100
+        )
+        INSERT INTO documents (collection, rel_path, source_hash, source_mime,
+          source_ext, source_size, source_mtime, docid, uri, typed_metadata)
+        SELECT 'work', i || '.md', 'hash', 'text/markdown', '.md', 1, '2026-01-01',
+          printf('#%08x', i), CASE WHEN i = 0 THEN 'gno://work/corrupt.md'
+          ELSE printf('gno://work/live/%04d.md', i) END,
+          CASE WHEN i = 0 THEN '[]' ELSE '{}' END FROM ids`);
+    } finally {
+      db.close();
+    }
+    const scope = "gno://work/live/";
+    const sdk = await client.list({ scope, offset: 4096 });
+    expect(sdk.meta).toEqual({ total: 4100, returned: 4, offset: 4096 });
+    expect(
+      await lsJson(scope, "--index", indexName, "--offset", "4096")
+    ).toEqual(JSON.parse(JSON.stringify(sdk)));
+    expect((await client.list({ scope: `${scope}0001` })).meta.total).toBe(1);
+    const result = await client
+      .list({ scope: "gno://work/corrupt" })
+      .catch((error: unknown) => error);
+    expect(result).toMatchObject({ code: "STORE" });
+  } finally {
+    await client.close();
+  }
 });
