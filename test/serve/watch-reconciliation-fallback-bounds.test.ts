@@ -287,8 +287,12 @@ describe("root inventory scale without false overflow", () => {
   beforeEach(async () => {
     testDir = await mkdtemp(join(tmpdir(), "gno-watch-root-5k-"));
     adapter = new RealSqliteAdapter();
-    await adapter.open(join(testDir, "test.sqlite"), "unicode61");
-    await adapter.syncCollections([
+    const opened = await adapter.open(
+      join(testDir, "test.sqlite"),
+      "unicode61"
+    );
+    if (!opened.ok) throw new Error(opened.error.message);
+    const synced = await adapter.syncCollections([
       {
         name: "notes",
         path: testDir,
@@ -297,6 +301,7 @@ describe("root inventory scale without false overflow", () => {
         exclude: [],
       },
     ]);
+    if (!synced.ok) throw new Error(synced.error.message);
   });
 
   afterEach(async () => {
@@ -318,6 +323,19 @@ describe("root inventory scale without false overflow", () => {
     };
   }
 
+  async function seedDocuments(paths: string[], extra: DocumentInput[]) {
+    async function insert(input: DocumentInput) {
+      const result = await adapter.upsertDocument(input);
+      if (!result.ok) throw new Error(result.error.message);
+    }
+
+    const seeded = await adapter.withTransaction(async () => {
+      for (const relPath of paths) await insert(doc({ relPath }));
+      for (const input of extra) await insert(input);
+    });
+    if (!seeded.ok) throw new Error(seeded.error.message);
+  }
+
   test("5000 root files/sources + record-container dups do not false-overflow", async () => {
     const root = await mkdtemp(join(tmpdir(), "gno-watch-disk-5k-"));
     try {
@@ -326,20 +344,20 @@ describe("root inventory scale without false overflow", () => {
         const rel = `n${String(i).padStart(4, "0")}.md`;
         expected.push(rel);
         await writeFile(join(root, rel), `c${i}`);
-        await adapter.upsertDocument(doc({ relPath: rel }));
       }
+      await writeFile(join(root, "export.jsonl"), "{}\n");
       // Many logical record docs → one physical source (must not inflate budget).
-      for (let i = 0; i < 50; i += 1) {
-        await adapter.upsertDocument(
+      await seedDocuments(
+        expected,
+        Array.from({ length: 50 }, (_, i) =>
           doc({
             relPath: `.gno/records/h/rec-${i}.md`,
             recordSourcePath: "export.jsonl",
             recordKey: `k${i}`,
             sourceHash: `rec_${i}`,
           })
-        );
-      }
-      await writeFile(join(root, "export.jsonl"), "{}\n");
+        )
+      );
 
       // Prove direct-child is never required for root inventory.
       let directCalls = 0;
@@ -391,12 +409,11 @@ describe("root inventory scale without false overflow", () => {
         const rel = `group/sub/n${String(i).padStart(4, "0")}.md`;
         expected.push(rel);
         await writeFile(join(root, rel), `c${i}`);
-        await adapter.upsertDocument(doc({ relPath: rel }));
       }
       await writeFile(join(root, "group/sub/subchild/extra.md"), "x");
-      await adapter.upsertDocument(
-        doc({ relPath: "group/sub/subchild/extra.md" })
-      );
+      await seedDocuments(expected, [
+        doc({ relPath: "group/sub/subchild/extra.md" }),
+      ]);
 
       let directCalls = 0;
       const originalDirect =
