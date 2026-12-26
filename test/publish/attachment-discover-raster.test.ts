@@ -90,6 +90,26 @@ const pngWithInvalidCompressedData = (): Uint8Array => {
 };
 
 describe("attachment discover parser", () => {
+  test("requires a literal image marker in the current Markdown", () => {
+    const markdown = [
+      "| Task | Status |",
+      "| --- | --- |",
+      "| `build` | [passed](report.md) |",
+      "",
+      "&#33;[chart][plot] &excl;[[dot.png]] ！[dot](gno-asset:)",
+      "",
+      "[plot]: dot.png",
+    ].join("\n");
+
+    expect(discoverImageOccurrences(markdown)).toEqual([]);
+    expect(
+      discoverImageOccurrences(markdown, { excludeFrontmatter: false })
+    ).toEqual([]);
+    expect(
+      discoverImageOccurrences(markdown.replace("&#33;", "!"))
+    ).toMatchObject([{ kind: "markdown", sourceRef: "dot.png" }]);
+  });
+
   test("parses angle-bracket, nested parens, escapes, titles, Unicode, Obsidian aliases", () => {
     const markdown = [
       '![plain](dot.png "title")',
