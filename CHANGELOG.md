@@ -7,8 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.24.0] - 2026-12-26
+
+### Changed
+
+GNO does less work when notes share content or a request needs only a small part of the index. The timings below are medians from separate synthetic workloads. Gains depend on the size and shape of your collection.
+
+- Indexing 300 copies of the same template across two collections took 144 ms, down from 2,909 ms. GNO now leaves up-to-date copies alone, cutting full-text index rewrites from 45,150 to 300. Reindexing also skips writes for unchanged embeddings.
+- The CLI and SDK narrow the search for paths before loading documents. With four matches among 250,000 documents, a `gno multi-get` glob took 76 ms instead of 1,110 ms. A separate `gno ls` by URI prefix took 65 ms instead of 314 ms. Listing the entire collection showed no clear gain.
+- Browse loads less data to build the folder tree, and typing a new folder name no longer redraws every card on each keystroke. When you open a note, the preview and links panel share one lookup. In a test with 10,000 notes, all eight wiki links in the preview were ready in 226.5 ms instead of 376.5 ms. If that lookup fails slowly, you may wait longer for clickable links.
+- `gno convert` skips work needed only for indexing. Converting 12,000 linked Markdown bullets with `gno convert --json` took 86 ms instead of 1,502 ms. Publishing a single note without images can also skip scanning the folder for attachments.
+- GNO skips link parsing for Markdown without link markers and handles large lists of calendar exceptions more efficiently. The watcher checks fewer paths when a small folder moves.
+- Selective keyword searches with exclusions and small, filtered graph lookups check fewer documents. Replaying a retrieval receipt loads less data for each source. `gno audit provenance` can use the path index when you select several paths in one collection, and `gno audit links` skips a repeat scan on an unchanged index.
+- Resolving a saved quote after an edit scans headings once. In a manual with the same paragraph under 18,000 headings, the SDK reported the ambiguity in 47 ms instead of 438 ms.
+
 ### Fixed
 
+- Quick Switcher now shows headings from the open note even when another note has the same short ID. Previously it could show headings from another collection and jump to a missing anchor.
 - On Windows, saving the config no longer deletes the old `index.yml` before the new one is in place. A second GNO command or a running server could find no config at that moment and fail, and a crash could leave you without one.
 - The Ollama, LM Studio, vLLM and remote-server examples in [Bring Your Own Models](docs/guides/bring-your-own-models.md) now include the required `rerank` model; GNO rejected them as written. The guide also explains that a collection must allow a model server on another machine.
 
@@ -3226,7 +3241,8 @@ Re-release of 1.0.2 with a CHANGELOG formatting fix so the Publish workflow's
 | 0.4.0   | 2026-01-01 | Web UI and REST API                        |
 | 0.1.0   | 2025-12-30 | Initial release with full search pipeline  |
 
-[Unreleased]: https://github.com/gmickel/gno/compare/v2.23.0...HEAD
+[Unreleased]: https://github.com/gmickel/gno/compare/v2.24.0...HEAD
+[2.24.0]: https://github.com/gmickel/gno/compare/v2.23.0...v2.24.0
 [2.23.0]: https://github.com/gmickel/gno/compare/v2.22.0...v2.23.0
 [2.22.0]: https://github.com/gmickel/gno/compare/v2.21.1...v2.22.0
 [2.21.1]: https://github.com/gmickel/gno/compare/v2.21.0...v2.21.1
