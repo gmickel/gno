@@ -19,7 +19,9 @@ Only the existing listRecordDocuments SQL predicates. No new interfaces, caching
 
 ## Decision Context
 
-Indexed equality against two explicitly cast text parameters saved about 40 to 50 ms per 5,000 paths on Bun 1.5 in an isolated CLI test. Combined reads and batch shortcuts were rejected. The underlying mechanism needs verification.
+Both parameters compare against TEXT columns. On Linux with Bun 1.5.0 and SQLite 3.54.1, the original query and each single cast triggered 5,000 automatic recompilations for 5,000 misses. Casting both parameters to TEXT reduced that count to zero with the same two-column index search and sort. Bun 1.4.2 and SQLite 3.53.2 already recorded zero in all four cases.
+
+Across 24 alternating CLI pairs, the median paired saving was 48 ms for 5,000 unchanged paths and 53 ms with 50 edits on Bun 1.5.0. There was no measurable gain on Bun 1.4.2. A separate randomized check found a small peak RSS increase on Bun 1.5.0 (0.82 and 1.42 MiB respectively). Leave that tradeoff for a merge decision. Combining reads or caching a batch would change when failures and newly written records become visible.
 
 ## Open Questions
 
