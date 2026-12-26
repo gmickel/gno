@@ -3081,8 +3081,10 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
       }
 
       const db = this.ensureOpen();
-      const clauses = ["docid IN (SELECT value FROM json_each(?))"];
-      const params: (string | number)[] = [JSON.stringify(uniqueDocids)];
+      const requested = JSON.stringify(uniqueDocids);
+      const byDocid = "docid IN (SELECT value FROM json_each(?))";
+      const clauses = [byDocid];
+      const params: (string | number)[] = [requested];
 
       if (options.activeOnly ?? true) {
         clauses.push("active = 1");
@@ -3092,12 +3094,50 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
         params.push(options.collection);
       }
 
+      let index = "";
       if (options.eligibility) {
         const eligible = buildEligibleDocumentQuery(options.eligibility, db);
-        clauses.push(`id IN (SELECT id FROM (${eligible.sql}))`);
+        // Only ordinary graph pages (20 candidates x 3). Keep other filters
+        // on the original plan: narrowing can change metadata errors, and
+        // each required tag adds a level to SQLite's expression tree.
+        const {
+          collection,
+          semanticMetadata,
+          excludeMetadata,
+          tagsAll,
+          ...rest
+        } = options.eligibility;
+        const smallGraphPage =
+          options.activeOnly &&
+          semanticMetadata &&
+          excludeMetadata &&
+          collection === options.collection &&
+          uniqueDocids.length <= 60 &&
+          (tagsAll?.length ?? 0) <= 16 &&
+          Object.values(rest).every((value) => value === undefined);
+
+        // A shared docid can have thousands of owners across collections.
+        // Check for a 129th match on the covering index. Never cap results.
+        if (
+          smallGraphPage &&
+          db
+            .query(
+              `SELECT 1 FROM sqlite_schema
+               WHERE type = 'index' AND name = 'idx_documents_docid' AND tbl_name = 'documents'
+                 AND NOT EXISTS (SELECT 1 FROM documents WHERE ${byDocid} LIMIT 1 OFFSET 128)`
+            )
+            .get(requested)
+        ) {
+          index = " INDEXED BY idx_documents_docid";
+        }
+        clauses.push(
+          index
+            ? `EXISTS (SELECT 1 FROM (${eligible.sql}) e WHERE e.id = documents.id)`
+            : `id IN (SELECT id FROM (${eligible.sql}))`
+        );
         params.push(...eligible.params);
       }
-      const sql = `SELECT * FROM documents WHERE ${clauses.join(" AND ")} ORDER BY id`;
+      const sql = `SELECT * FROM documents${index} WHERE ${clauses.join(" AND ")} ORDER BY id`;
       const rows = db
         .query<DbDocumentRow, (string | number)[]>(sql)
         .all(...params);
