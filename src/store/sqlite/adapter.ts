@@ -4194,7 +4194,8 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
     chunks: ChunkInput[],
     policy: ChunkingPolicyToken,
     sourcePath: string,
-    languageHint?: string
+    languageHint?: string,
+    processedDocumentId?: number
   ): Promise<StoreResult<void>> {
     const result = await this.withTransaction(async () => {
       const db = this.ensureOpen();
@@ -4202,7 +4203,10 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
       const applied = await this.upsertChunks(mirrorHash, chunks, policy);
       if (!applied.ok)
         throw applied.error.cause ?? new Error(applied.error.message);
-      const indexed = await this.rebuildFtsForHash(mirrorHash);
+      const indexed = await this.rebuildFtsForHash(
+        mirrorHash,
+        processedDocumentId
+      );
       if (!indexed.ok)
         throw indexed.error.cause ?? new Error(indexed.error.message);
       markChunkingApplied(db, mirrorHash, policy, sourcePath, languageHint);
@@ -4762,7 +4766,10 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
    * @deprecated Use syncDocumentFts for document-level FTS.
    * Kept for backwards compat during migration.
    */
-  async rebuildFtsForHash(mirrorHash: string): Promise<StoreResult<void>> {
+  async rebuildFtsForHash(
+    mirrorHash: string,
+    processedDocumentId?: number
+  ): Promise<StoreResult<void>> {
     try {
       const db = this.ensureOpen();
 
@@ -4774,11 +4781,24 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
           title: string | null;
         }
 
-        const docs = db
-          .query<DocInfo, [string]>(
-            "SELECT id, rel_path, title FROM documents INDEXED BY idx_documents_mirror_hash WHERE mirror_hash = ? AND active = 1"
-          )
-          .all(mirrorHash);
+        // Always rewrite the processed owner. A sibling's marker alone cannot
+        // prove its FTS row still exists or contains the current projection.
+        const owners = `SELECT d.id, d.rel_path, d.title
+          FROM documents d INDEXED BY idx_documents_mirror_hash
+          WHERE d.mirror_hash = ? AND d.active = 1`;
+        const docs =
+          processedDocumentId === undefined
+            ? db.query<DocInfo, [string]>(owners).all(mirrorHash)
+            : db
+                .query<DocInfo, [string, number, string]>(`${owners}
+              AND (d.id = ? OR d.fts_mirror_hash IS NOT d.mirror_hash
+                OR NOT EXISTS (
+                  SELECT 1 FROM documents_fts f
+                  WHERE f.rowid = d.id AND f.filepath = d.rel_path
+                    AND f.title = COALESCE(d.title, '')
+                    AND f.body = (SELECT markdown FROM content WHERE mirror_hash = ?)
+                ))`)
+                .all(mirrorHash, processedDocumentId, mirrorHash);
 
         // Get content
         const content = db

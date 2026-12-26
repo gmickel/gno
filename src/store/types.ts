@@ -2253,13 +2253,18 @@ export interface StorePort {
     mirrorHash: string
   ): Promise<StoreResult<string>>;
 
-  /** Atomically replace a layout, refresh FTS and mark its actual policy. */
+  /**
+   * Atomically replace a layout, refresh FTS and mark its actual policy.
+   * Only ordinary ingestion may pass the just-upserted document ID to skip
+   * verified clean siblings. Repairs and rechunking refresh every owner.
+   */
   applyChunkLayout?(
     mirrorHash: string,
     chunks: ChunkInput[],
     policy: ChunkingPolicyToken,
     sourcePath: string,
-    languageHint?: string
+    languageHint?: string,
+    processedDocumentId?: number
   ): Promise<StoreResult<void>>;
 
   /**

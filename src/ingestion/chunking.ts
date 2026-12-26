@@ -89,7 +89,8 @@ export async function persistChunkLayout(
   chunks: ChunkInput[],
   token: ChunkingPolicyToken | undefined,
   sourcePath: string,
-  languageHint?: string
+  languageHint?: string,
+  processedDocumentId?: number
 ): Promise<void> {
   if (token && store.applyChunkLayout) {
     unwrapChunking(
@@ -98,7 +99,8 @@ export async function persistChunkLayout(
         chunks,
         token,
         sourcePath,
-        languageHint
+        languageHint,
+        processedDocumentId
       )
     );
     return;
