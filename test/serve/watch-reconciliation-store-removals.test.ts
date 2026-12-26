@@ -6,7 +6,7 @@
  * event), the snapshot diff alone left it active forever.
  */
 
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 // node:fs/promises — structural fixture operations have no Bun equivalent.
 import { mkdir, mkdtemp, rename, writeFile } from "node:fs/promises";
 // node:os — Bun has no temp-directory helper.
@@ -52,6 +52,51 @@ async function baseline(root: string) {
   if (built.status !== "ok") throw new Error("snapshot required");
   return built.snapshot;
 }
+
+test.each(["", "nested/"])(
+  "a rename after snapshot overflow inventories the surviving parent '%s'",
+  async (parent) => {
+    const root = await mkdtemp(join(tmpdir(), "gno-watch-overflow-"));
+    try {
+      const from = `${parent}before`;
+      const to = `${parent}after`;
+      await mkdir(join(root, from), { recursive: true });
+      await Bun.write(join(root, from, "note.md"), "content");
+      const snapshotOptions = {
+        fs: createPortableWatcherFs(),
+        entryCeiling: 1,
+      };
+      expect(await buildWatcherSnapshot(root, snapshotOptions)).toMatchObject({
+        status: "fallback",
+        reason: "overflow",
+      });
+      await rename(join(root, from), join(root, to));
+      const store = storeWith([`${from}/note.md`]);
+      const whole = spyOn(store, "listActiveSourcePaths");
+      const descendants = spyOn(store, "listActiveDescendantSourcePaths");
+      const result = await classifyDirtyHints({
+        snapshotOptions,
+        collection: collection(root),
+        store,
+        rootAbs: root,
+        previous: null,
+        dirtyHints: [from, to],
+      });
+      expect(result).toMatchObject({
+        status: "ok",
+        usedFallback: true,
+        removals: [`${from}/note.md`],
+        candidates: [`${to}/note.md`],
+      });
+      expect(whole).toHaveBeenCalledTimes(parent ? 0 : 1);
+      expect(descendants.mock.calls.map(([, dir]) => dir)).toEqual(
+        parent ? ["nested"] : []
+      );
+    } finally {
+      await safeRm(root);
+    }
+  }
+);
 
 test("a moved directory removes notes indexed after the baseline", async () => {
   const root = await mkdtemp(join(tmpdir(), "gno-watch-store-removals-"));
