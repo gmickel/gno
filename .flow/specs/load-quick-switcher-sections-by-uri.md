@@ -21,6 +21,10 @@ No changes to authorization, billing, schema, storage, deletion or server-side i
 
 The old two-request path discards the exact URI. Independent reproduction showed a second note’s heading on an ID collision. Loading sections by URI follows the documented current-note contract.
 
+The production switcher displayed a different collection’s heading and navigated to a missing anchor in the open note. Bind the headings and the jump to the same URI. A page fragment belongs to the browser, while an encoded hash in a filename belongs to the URI. Ignore replies from a previous location or a closed switcher.
+
+On a synthetic long note, the mounted switcher went from two requests, six SQL queries and two content reads to one request, two queries and one content read. The uncompressed bodies totaled 2,174,411 bytes before and 145 bytes after. Recheck missing notes and policy rejection alongside successful opens. Neither may fall back to a different note.
+
 ## Open Questions
 
 None.
