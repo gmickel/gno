@@ -925,6 +925,114 @@ describe("SqliteAdapter", () => {
       ).toEqual(["one"]);
     });
 
+    test("audit path probes respect source boundaries, filters and the ordered limit", async () => {
+      await adapter.syncCollections(
+        ["notes", "other"].map((name) => ({
+          name,
+          path: `/${name}`,
+          pattern: "**/*",
+          include: [],
+          exclude: [],
+        }))
+      );
+      const add = async (
+        relPath: string,
+        recordSourcePath?: string,
+        collection = "notes",
+        tags = ["alpha", "beta"]
+      ) => {
+        const result = await adapter.upsertDocument({
+          collection,
+          relPath,
+          recordSourcePath,
+          sourceHash: `hash_${relPath}`,
+          sourceMime: "text/markdown",
+          sourceExt: ".md",
+          sourceSize: 1,
+          sourceMtime: "2024-01-01T00:00:00Z",
+        });
+        if (!result.ok) throw new Error(result.error.message);
+        await adapter.setDocTags(result.value.id, tags, "user");
+      };
+      const root = "É📁%_[x]";
+      await add("record.md", `${root}/export`);
+      await add(`${root}/child/note.md`, "");
+      await add(root);
+      await add("another.md", "exact.jsonl");
+      await add(`${root}/masked.md`, "elsewhere");
+      await add(`${root}-other/note.md`);
+      await add("near.md", `${root}0`);
+      await add("é📁%_[x]/note.md");
+      await add("É📁otherx/note.md");
+      await add(`${root}/missing-tag.md`, undefined, "notes", ["alpha"]);
+      await add(`${root}/inactive.md`);
+      await adapter.markInactive("notes", [`${root}/inactive.md`]);
+      await add(root, undefined, "other");
+
+      const options = {
+        collections: ["notes", "notes"],
+        pathPrefixes: [`${root}/child`, "exact.jsonl", root, root],
+        tags: ["alpha", "beta"],
+        limit: 2,
+      };
+      const bounded = await adapter.listDocumentsForAudit(options);
+      expect(bounded).toMatchObject({
+        ok: true,
+        value: {
+          total: 4,
+          documents: [
+            { relPath: "record.md" },
+            { relPath: `${root}/child/note.md` },
+          ],
+        },
+      });
+      const all = await adapter.listDocumentsForAudit({
+        ...options,
+        collections: [],
+        limit: 10,
+      });
+      expect(all).toMatchObject({
+        ok: true,
+        value: {
+          total: 5,
+          documents: [
+            { relPath: "record.md" },
+            { relPath: `${root}/child/note.md` },
+            { relPath: root },
+            { relPath: "another.md" },
+            { relPath: root, collection: "other" },
+          ],
+        },
+      });
+    });
+
+    test("audit paths containing NUL retain SQLite substring semantics", async () => {
+      for (const relPath of ["t\0", "t\0/q", "normal/q"]) {
+        await adapter.upsertDocument({
+          collection: "notes",
+          relPath,
+          sourceHash: "hash_nul",
+          sourceMime: "text/markdown",
+          sourceExt: ".md",
+          sourceSize: 1,
+          sourceMtime: "2024-01-01T00:00:00Z",
+        });
+      }
+      const result = await adapter.listDocumentsForAudit({
+        collections: ["notes"],
+        pathPrefixes: ["t\0", "normal"],
+        tags: [],
+        limit: 10,
+      });
+      expect(result).toMatchObject({
+        ok: true,
+        value: {
+          total: 2,
+          documents: [{ relPath: "t\0" }, { relPath: "normal/q" }],
+        },
+      });
+    });
+
     test("gets documents by mirror hashes with active-only default", async () => {
       const makeDoc = (
         relPath: string,
