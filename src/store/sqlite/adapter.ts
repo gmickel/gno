@@ -307,14 +307,8 @@ function auditPathRoots(prefixes: readonly string[]): string[] {
 // Drive the two (collection, path) indexes from the requested paths. Separate
 // equality and range probes keep both parts of each index usable. In BINARY
 // order '0' immediately follows '/', so the range covers only descendants.
-function auditPathIds(scoped: boolean): string {
-  const collections = scoped
-    ? "SELECT value AS name FROM json_each(?)"
-    : "SELECT DISTINCT collection AS name FROM documents WHERE active = 1";
-  return `d.id IN (
-    WITH scope AS (
-      SELECT c.name, p.value AS path FROM (${collections}) c CROSS JOIN json_each(?) p
-    )
+const AUDIT_PATH_IDS_SQL = `d.id IN (
+    WITH scope AS (SELECT ? AS name, value AS path FROM json_each(?))
     SELECT id FROM scope s CROSS JOIN documents x ON x.collection = s.name
     WHERE x.rel_path = s.path AND x.active = 1 AND NULLIF(x.record_source_path, '') IS NULL
     UNION ALL
@@ -328,7 +322,6 @@ function auditPathIds(scoped: boolean): string {
     SELECT id FROM scope s CROSS JOIN documents x ON x.collection = s.name
     WHERE x.record_source_path >= s.path || '/' AND x.record_source_path < s.path || '0'
   )`;
-}
 
 /**
  * Effective physical source path for watcher fallback queries.
@@ -2741,25 +2734,27 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
       const db = this.ensureOpen();
       const conditions = ["d.active = 1"];
       const params: (string | number)[] = [];
-      const scoped = options.collections.length > 0;
-      if (scoped) params.push(JSON.stringify(options.collections));
-      // Keep the direct predicate for single paths and exceptional strings:
-      // SQLite length/substr stop at NUL, unlike a binary range.
-      const canProbe =
+      // Avoid a collection × path product for many small collections. SQLite
+      // length/substr also stop at NUL, unlike a binary range.
+      const collection =
+        options.collections.length === 1 ? options.collections[0] : undefined;
+      const roots =
+        collection &&
         options.pathPrefixes.length > 1 &&
         options.pathPrefixes.every(
           (path) => !path.includes("\0") && path.isWellFormed()
-        );
-      const paths = canProbe
-        ? auditPathRoots(options.pathPrefixes)
-        : options.pathPrefixes;
-      if (canProbe && paths.length > 1) {
-        conditions.push(auditPathIds(scoped));
-        params.push(JSON.stringify(paths));
+        )
+          ? auditPathRoots(options.pathPrefixes)
+          : undefined;
+      if (collection && roots && roots.length > 1) {
+        conditions.push(AUDIT_PATH_IDS_SQL);
+        params.push(collection, JSON.stringify(roots));
       } else {
-        if (scoped) {
+        if (options.collections.length > 0) {
           conditions.push("d.collection IN (SELECT value FROM json_each(?))");
+          params.push(JSON.stringify(options.collections));
         }
+        const paths = roots ?? options.pathPrefixes;
         if (paths.length > 0) {
           conditions.push(`EXISTS (
             SELECT 1 FROM json_each(?) prefix

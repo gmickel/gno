@@ -970,7 +970,7 @@ describe("SqliteAdapter", () => {
       await add(root, undefined, "other");
 
       const options = {
-        collections: ["notes", "notes"],
+        collections: ["notes"],
         pathPrefixes: [`${root}/child`, "exact.jsonl", root, root],
         tags: ["alpha", "beta"],
         limit: 2,
