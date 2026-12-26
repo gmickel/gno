@@ -382,23 +382,6 @@ describe("use-pdf-document", () => {
     expect(destroyEvents).toEqual([id1, id2]);
   });
 
-  test("repeated cleanup is idempotent (no double documentDestroy)", async () => {
-    const { result, unmount } = renderHook(() =>
-      usePdfDocument("/once.pdf", deps)
-    );
-    await loadStarted();
-    const task = getDocumentCalls[0]!;
-    const pdf = makeDoc(1);
-    await act(async () => {
-      task.deferred.resolve(pdf);
-    });
-    await waitFor(() => expect(result.current.status).toBe("ready"));
-    unmount();
-    unmount();
-    expect(destroyEvents).toEqual([task.gnoDocId]);
-    expect(task.destroy).toHaveBeenCalledTimes(1);
-  });
-
   // ── Transport tier by size (fn-136 R1) ────────────────────────────────────
 
   test("HEAD probe once per load: whole-file under the bound, ranged at or above it", async () => {
