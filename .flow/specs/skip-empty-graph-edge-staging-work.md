@@ -21,6 +21,8 @@ No schema or changes to what may be removed. Do not merge this change to the del
 
 An unprotected delete changed partial rollback. A scoped statement inside the existing transaction preserved recovery and reduced work.
 
+The empty case still clears staging and returns zero inserts. SQLite's connection-level `changes()` now counts deleted rows. Neither caller reads that counter. Across 11 paired projections of 1,000 notes without relations, median time fell from 49.49 to 25.90 ms. The all-nonempty control kept the same SQL count.
+
 ## Open Questions
 
 None.
