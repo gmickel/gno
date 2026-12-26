@@ -31,8 +31,13 @@ None.
 
 ## Children
 
-Pending baseline measurements.
+- shard-gno-ci-suites
+- trim-redundant-gno-tests
+- narrow-selective-multi-get-globs
+- narrow-uri-scoped-document-listings
+- avoid-browse-rerenders-while-naming-folders
 
 ## Goal log
 
 - 2026-12-26 — Started local history analysis preparation and parallel runtime measurement from 8b7bad8b.
+- 2026-12-26 — Measured a 14m21s median successful runtime CI path. Scoped three large-collection runtime experiments, suite sharding and a separate redundant-test change. Require counterexamples before implementation.
