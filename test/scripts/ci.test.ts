@@ -159,16 +159,52 @@ describe("Bun version matrix", () => {
       ) as {
         jobs: Record<
           string,
-          { strategy?: { matrix: Record<string, unknown> }; steps: Step[] }
+          {
+            strategy?: {
+              "fail-fast": boolean;
+              matrix: Record<string, unknown>;
+            };
+            steps: Step[];
+          }
         >;
       }
     ).jobs;
 
-  test("pull requests run the Linux suite on a pinned Bun 1.5", async () => {
-    const { test: suite } = await readJobs();
-    expect(suite?.strategy?.matrix.include).toEqual([
-      { os: "ubuntu-latest", bun: expect.stringMatching(/^1\.5\.\d+$/) },
+  test("all shards and the package run on each selected runtime, including Linux Bun 1.5", async () => {
+    const { test: suite, "test-windows": windows } = await readJobs();
+    expect(suite?.strategy?.["fail-fast"]).toBe(false);
+    expect(windows?.strategy?.["fail-fast"]).toBe(false);
+    const matrix = suite?.strategy?.matrix;
+    expect(matrix?.os).toEqual(["ubuntu-latest", "macos-latest"]);
+    expect(matrix?.bun).toContain(`'["1.4.2","1.5.0"]'`);
+    expect(matrix?.bun).toContain(`'["1.4.2","1.5.0","latest"]'`);
+    expect(matrix?.exclude).toEqual([{ os: "macos-latest", bun: "1.5.0" }]);
+    expect(matrix?.shard).toEqual(["1/3", "2/3", "3/3", "package"]);
+    expect(windows?.strategy?.matrix.shard).toEqual([
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4",
     ]);
+    const condition = (command: string) =>
+      suite?.steps.find((step) => step.run === command)?.if;
+    for (const command of [
+      "bun scripts/package-smoke-model.ts",
+      "bun scripts/package-smoke.ts",
+    ]) {
+      expect(condition(command)).toBe("matrix.shard == 'package'");
+    }
+    for (const command of [
+      "bun run verify:clipper-package",
+      "bun run test:package:clipper",
+    ]) {
+      expect(condition(command)).toBe(
+        "matrix.shard == 'package' && matrix.os == 'ubuntu-latest' && matrix.bun == '1.4.2'"
+      );
+    }
+    expect(
+      suite?.steps.find((step) => step.run?.includes("test-tmp-check.ts"))?.if
+    ).toBe("matrix.shard != 'package'");
   });
   test("steps on a selected Bun never go through a package script", async () => {
     // `bun run` puts node_modules/.bin first, so the script would silently use

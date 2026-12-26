@@ -29,6 +29,21 @@ and test jobs install with 1.4.2 before selecting their declared runtime. After
 that step they call `bun <script>` directly: inside `bun run`, `bun` is the
 pinned version from `node_modules/.bin`, so a package script would test 1.4.2.
 PR runs of the Windows suite use 1.4.2.
+
+CI splits each Linux and macOS suite into three Bun shards and runs the packed
+gateway smoke on a fourth runner for the same OS and Bun version. Only the
+pinned Linux package job also checks the clipper archive. Windows uses four
+test shards. Each shard runs files serially on its own runner. The existing
+**CI result** requires every selected matrix job to pass.
+
+Bun discovers files normally. `.github/test-timings.json` supplies durations
+for balancing only. New files get the median duration. If the shards drift
+apart, regenerate the estimates with the pinned Bun on Linux in a clean checkout
+using `bun scripts/test-tmp-check.ts --timings=timings.json --update-timings`.
+Check that the full suite ran, then move the fresh file to
+`.github/test-timings.json`. To reproduce a single Linux or macOS shard, run
+`bun scripts/test-tmp-check.ts --shard=1/3 --timings=.github/test-timings.json`.
+
 Windows desktop packaging runs for runtime, asset, dependency, shell, and its
 own workflow changes, with PR cancellation and the same pinned build runtime.
 Root `README.md` and user-facing `docs/` pages do not trigger it. Files under
@@ -52,9 +67,11 @@ workflow keeps its separate Bun package cache step.
 - TEMP on D: drive (faster than C: on GH runners)
 - SQLite CI-mode pragmas (synchronous=OFF, journal_mode=MEMORY)
 - `SyncService` batches up to 250 files per transaction for full and targeted syncs, with a soft limit of 16 MiB of prepared data per batch.
-- Use `bun test --max-concurrency=1 --timeout 20000` for the complete Windows inventory; Windows runners need the higher per-test timeout for cold process and PowerShell starts.
-  `test/scripts/windows-test-scope.test.ts` executes both workflow commands
-  against numbered and unnumbered files to catch accidental filename filters.
+- Use `bun test --max-concurrency=1 --timeout 20000` for the complete Windows inventory. Windows runners need the higher per-test timeout for cold process and PowerShell starts.
+  CI adds `--shard=1/4 --timings=.github/test-timings.json` through `4/4`.
+  The release command remains unsharded. `test/scripts/windows-test-scope.test.ts`
+  checks that the CI shards and the release command each cover numbered and
+  unnumbered files exactly once.
 
 ## Release Process
 
