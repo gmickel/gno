@@ -1,10 +1,3 @@
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
 import { beforeEach, expect, mock, test } from "bun:test";
 
 import type { LinkResponse } from "../../../../src/serve/routes/links";
@@ -24,6 +17,9 @@ if (process.env.GNO_DOC_LINKS_CHILD !== "1") {
     expect(result.exitCode, result.stderr.toString()).toBe(0);
   }, 35_000);
 } else {
+  // The DOM helper must install document before screen binds to it.
+  const { act, fireEvent, render, screen, waitFor } =
+    await import("@testing-library/react");
   const uri = "gno://ai/Agents/Planner.md";
   const path = "/api/doc/%23source/links";
   const wikiPath = `${path}?type=wiki`;
