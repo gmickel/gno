@@ -83,6 +83,7 @@ export const linkSourceIdentity = (row: {
 });
 
 const MAX_SQL_PARAMS = 900;
+const MARKDOWN_BATCH_SIZE = Math.max(1, Math.floor(MAX_SQL_PARAMS / 3));
 const BULK_RESOLUTION_THRESHOLD = 128;
 export const AUDIT_LINK_SNAPSHOT_MAX_DOCUMENTS = 50_000;
 export const AUDIT_LINK_SNAPSHOT_MAX_LINKS = 50_000;
@@ -296,8 +297,7 @@ export const resolveGraphLinkTargetsSql = (
     }
   }
 
-  const markdownBatchSize = Math.max(1, Math.floor(MAX_SQL_PARAMS / 3));
-  for (const batch of chunkArray(markdownTargets, markdownBatchSize)) {
+  for (const batch of chunkArray(markdownTargets, MARKDOWN_BATCH_SIZE)) {
     const valuesClause = batch.map(() => "(?, ?, ?)").join(", ");
     const params = batch.flatMap((target) => [
       target.idx,
@@ -392,7 +392,8 @@ export function resolveGraphLinkTargets(
   const legacyResults = resolveCollectionScopedTargets(
     db,
     legacyTargets,
-    strategy
+    strategy,
+    workspaceInputs.length > 0
   );
   // Results are shared per unique resolution (as the resolvers dedupe
   // targets) so large inventories do not allocate one object per link.
@@ -511,7 +512,8 @@ const countActiveDocuments = (
 function resolveCollectionScopedTargets(
   db: Database,
   targets: GraphLinkTarget[],
-  strategy: GraphLinkResolutionStrategy
+  strategy: GraphLinkResolutionStrategy,
+  hasWorkspaceTargets: boolean
 ): Array<ResolvedGraphLinkTarget | null> {
   const uniqueTargets: GraphLinkTarget[] = [];
   const uniqueIndexByKey = new Map<string, number>();
@@ -532,9 +534,15 @@ function resolveCollectionScopedTargets(
     originalToUniqueIndex.push(uniqueIndex);
   }
 
+  // Exact Markdown paths use the collection/path index. Keep a single read
+  // snapshot and leave mixed batches (including split-off workspace links) alone.
   if (
     strategy === "bulk" ||
-    (strategy === "auto" && uniqueTargets.length > BULK_RESOLUTION_THRESHOLD)
+    (strategy === "auto" &&
+      uniqueTargets.length > BULK_RESOLUTION_THRESHOLD &&
+      (hasWorkspaceTargets ||
+        uniqueTargets.length > MARKDOWN_BATCH_SIZE ||
+        uniqueTargets.some((target) => target.linkType !== "markdown")))
   ) {
     const bulkResults = resolveGraphLinkTargetsBulk(db, uniqueTargets);
     if (bulkResults) {

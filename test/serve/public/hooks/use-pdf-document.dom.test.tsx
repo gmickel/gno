@@ -1,4 +1,5 @@
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+// pdfjs reads DOMMatrix when the PDF modules load.
+import "../../../helpers/happy-dom";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { StrictMode, type ReactNode } from "react";
 
@@ -10,6 +11,7 @@ import {
   type PdfFallbackReason,
   type PdfTransportHint,
 } from "../../../../src/serve/public/lib/pdf";
+import { act, cleanup, renderHook, waitFor } from "../../../helpers/dom";
 
 type Deferred<T> = {
   promise: Promise<T>;
@@ -378,23 +380,6 @@ describe("use-pdf-document", () => {
     await waitFor(() => expect(secondHook.result.current.docId).toBe(id2));
     secondHook.unmount();
     expect(destroyEvents).toEqual([id1, id2]);
-  });
-
-  test("repeated cleanup is idempotent (no double documentDestroy)", async () => {
-    const { result, unmount } = renderHook(() =>
-      usePdfDocument("/once.pdf", deps)
-    );
-    await loadStarted();
-    const task = getDocumentCalls[0]!;
-    const pdf = makeDoc(1);
-    await act(async () => {
-      task.deferred.resolve(pdf);
-    });
-    await waitFor(() => expect(result.current.status).toBe("ready"));
-    unmount();
-    unmount();
-    expect(destroyEvents).toEqual([task.gnoDocId]);
-    expect(task.destroy).toHaveBeenCalledTimes(1);
   });
 
   // ── Transport tier by size (fn-136 R1) ────────────────────────────────────

@@ -246,6 +246,46 @@ test("public lexical pipeline fills eligible budget before exclusions and scope"
   }
 });
 
+test("plain lexical exclusions read all chunks of matching owners only", async () => {
+  const connection = adapter.getRawDb();
+  const prepare = connection.prepare.bind(connection);
+  const counts: number[] = [];
+  connection.prepare = ((sql: string) => {
+    const statement = prepare(sql);
+    if (sql.includes("LEFT JOIN content_chunks cc")) {
+      const iterate = statement.iterate.bind(statement);
+      statement.iterate = function* (...params) {
+        let count = 0;
+        for (const row of iterate(...params)) {
+          count++;
+          yield row;
+        }
+        counts.push(count);
+      };
+    }
+    return statement;
+  }) as typeof connection.prepare;
+  try {
+    const options = { collection: "notes", limit: 1, nameBoost: true };
+    for (const [query, exclude, paths] of [
+      ["deut", "absent", ["scope/target.md"]],
+      ["deut", "BACKGROUND", []],
+      ["absent", "needle", []],
+      ["needle", "noise-", ["scope/target.md"]],
+    ] as const) {
+      const result = await adapter.searchFts(query, {
+        ...options,
+        exclude: [exclude],
+      });
+      if (!result.ok) throw new Error(result.error.message);
+      expect(result.value.map((row) => row.relPath)).toEqual([...paths]);
+    }
+    expect(counts).toEqual([2, 2, 0, 201]);
+  } finally {
+    Reflect.deleteProperty(connection, "prepare");
+  }
+});
+
 test("selective and broad SQL plans enumerate eligible ranked rows", async () => {
   const evidence = [];
   for (const options of [{ tagsAll: ["approved"] }, {}]) {

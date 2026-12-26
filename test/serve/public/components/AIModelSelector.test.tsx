@@ -1,9 +1,8 @@
-import { waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { AppStatusResponse } from "../../../../src/serve/status-model";
 
-import { apiOk, renderWithUser } from "../../../helpers/dom";
+import { waitFor, apiOk, renderWithUser } from "../../../helpers/dom";
 
 const apiFetch = mock(async (..._args: unknown[]) => apiOk<unknown>({}));
 

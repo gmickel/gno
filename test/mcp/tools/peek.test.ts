@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { z } from "zod";
 
 import type { Config } from "../../../src/config/types";
 import type { ToolContext } from "../../../src/mcp/server";
@@ -24,8 +23,6 @@ import { handlePeek, PEEK_MCP_ANNOTATIONS } from "../../../src/mcp/tools/peek";
 import { safeRm } from "../../helpers/cleanup";
 import { createMockContext } from "../../serve/helpers/activation-status-fixtures";
 import { assertValid, loadSchema } from "../../spec/schemas/validator";
-
-const peekInputSchema = z.object({});
 
 function asToolContext(
   overrides: Partial<ToolContext> & { actualConfigPath: string }
@@ -69,10 +66,6 @@ function setOptionalEnv(name: string, value: string | undefined): void {
 }
 
 describe("gno_peek schema and registration", () => {
-  test("peek input schema accepts empty object", () => {
-    expect(peekInputSchema.safeParse({}).success).toBe(true);
-  });
-
   test("is read-only metadata and not a write tool", () => {
     expect(MCP_WRITE_TOOL_NAMES.has("gno_peek")).toBe(false);
     expect(MCP_HTTP_EGRESS_TOOLS.gno_peek).toBe("metadata");

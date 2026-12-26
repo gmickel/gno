@@ -17,14 +17,15 @@ import type { CollectionSyncResult } from "../../src/ingestion";
 import type { SqliteAdapter } from "../../src/store/sqlite/adapter";
 
 import { defaultSyncService } from "../../src/ingestion";
-import { CollectionWatchService } from "../../src/serve/watch-service";
 import {
   applyCollectionUpdate,
   clearLifecycleTombstones,
   type WatchLifecycleHost,
 } from "../../src/serve/watch-service-lifecycle";
-import { safeRm } from "../helpers/cleanup";
+import { useWatchClock } from "./helpers/watch-clock";
 import { portableWatchOptions } from "./helpers/watch-portable-fixtures";
+
+const clock = useWatchClock();
 
 function createCollection(
   name: string,
@@ -90,7 +91,7 @@ describe("ambiguous suppression after dirty classify", () => {
       syncPaths as typeof defaultSyncService.syncPaths;
     try {
       await writeFile(join(root, "note.md"), "x");
-      const service = new CollectionWatchService({
+      const service = clock.create({
         ...portableWatchOptions(),
         collections: [createCollection("notes", root)],
         eventBus: null,
@@ -108,14 +109,14 @@ describe("ambiguous suppression after dirty classify", () => {
         }) as never,
       });
       service.start();
-      await Bun.sleep(80);
+      await clock.advance(80);
       service.suppress(join(root, "note.md"), 5_000);
       watcherCallback?.("rename", "note.md.tmp");
-      await Bun.sleep(350);
+      await clock.advance(350);
       expect(syncPaths).not.toHaveBeenCalled();
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -129,7 +130,7 @@ describe("ambiguous suppression after dirty classify", () => {
       syncPaths as typeof defaultSyncService.syncPaths;
     try {
       await writeFile(join(root, "only.md"), "x");
-      const service = new CollectionWatchService({
+      const service = clock.create({
         ...portableWatchOptions(),
         collections: [createCollection("notes", root)],
         eventBus: null,
@@ -147,14 +148,14 @@ describe("ambiguous suppression after dirty classify", () => {
         }) as never,
       });
       service.start();
-      await Bun.sleep(80);
+      await clock.advance(80);
       service.suppress(join(root, "only.md"), 5_000);
       watcherCallback?.("change", null);
-      await Bun.sleep(350);
+      await clock.advance(350);
       expect(syncPaths).not.toHaveBeenCalled();
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 });
@@ -178,7 +179,7 @@ describe("pattern-matching directory exact path", () => {
         });
       }) as typeof defaultSyncService.syncPaths;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         ...portableWatchOptions(),
         collections: [createCollection("notes", root)],
         eventBus: null,
@@ -197,9 +198,9 @@ describe("pattern-matching directory exact path", () => {
         }) as never,
       });
       service.start();
-      await Bun.sleep(80);
+      await clock.advance(80);
       watcherCallback?.("change", "folder.md");
-      await Bun.sleep(400);
+      await clock.advance(400);
       expect(onSyncError).not.toHaveBeenCalled();
       // Directory itself must not be submitted as an exact file path.
       expect(seen.every((batch) => !batch.includes("folder.md"))).toBe(true);
@@ -208,7 +209,7 @@ describe("pattern-matching directory exact path", () => {
       );
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 });

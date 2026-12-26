@@ -22,6 +22,10 @@ No deletion quota. Keep test isolation and failure detection. Preserve runtime b
 
 An unchanged or slower CI wall time requires evidence about the critical path. Use the same isolated environment and instrumentation before and after.
 
+Ten sequential Bun 1.5.0 runs on bee3e440 each reported 6,793 passes, three skips and zero failures. Median wall time was 362.56 seconds, ranging from 359.455 to 370.864 seconds. PR #405 added two test declarations and expanded another into two cases, bringing the matched parent to 6,799 cases.
+
+Six readers covered 6,006 test declarations across 51 groups. A second reader challenged each group. The final selection protects tests tied to failures and keeps timing and cleanup checks that exercise real work. In a separate run with no GNO source or contract files available, seven MCP schema copies and three simulated components still passed all 165 tests. The remaining cuts remove duplicate checks or transfer their assertions to a matching interaction, including the running-profile poll and preview focus.
+
 ## Open Questions
 
 None.

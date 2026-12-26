@@ -19,7 +19,9 @@ No schema, global threshold or resolver behavior changes.
 
 ## Decision Context
 
-The default strategy switches to bulk at 129 distinct targets. Indexed resolution saved about 21 ms on a 20,000-document fixture. Multiple statements can observe inconsistent snapshots.
+The previous strategy switched to bulk at 129 distinct targets. With 20,000 unrelated documents, 250 target documents and seven source notes, the median for 129 Markdown targets fell from 15.76 ms to 0.33 ms over 11 warm pairs. A first lookup with one document and 129 misses rose from 0.114 ms to 0.177 ms.
+
+Use the existing three parameters per Markdown target and the 900-parameter budget. At 301 targets a writer committing between forced SQL batches produced 300 old results and one new result. Keep one bulk scan there, and preserve the mixed strategy even when workspace wiki links are separated before selection.
 
 ## Open Questions
 
