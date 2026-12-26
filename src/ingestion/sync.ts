@@ -1055,7 +1055,8 @@ export class SyncService {
           chunkInputs,
           options.chunkingToken,
           entry.relPath,
-          artifact.languageHint ?? collection.languageHint
+          artifact.languageHint ?? collection.languageHint,
+          decision.kind === "process" ? docId : undefined
         );
 
         // 13. Store tags from frontmatter and body hashtags. Always call
