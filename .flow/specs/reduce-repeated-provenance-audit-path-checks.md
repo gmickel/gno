@@ -21,6 +21,12 @@ Preserve exact declared scopes and policy. No scope broadening, schema, security
 
 A provenance audit with 256 explicit paths and 256 selected documents took over two seconds with 12,544 near-prefix siblings. The same selection without those siblings took about 150 ms.
 
+The measured audit selected documents three times to check snapshot stability. Each pass still counts every eligible row, then reads up to 10,000 in ID order. Separate equality and slash-range probes let SQLite use both collection/path indexes. The selector drops redundant probes without changing the reported paths. A single remaining root uses the direct predicate, as do exceptional inputs such as NUL because SQLite text functions stop at that byte.
+
+Five alternating CLI trials per version after warmup on Bun 1.4.2 measured 2,465 → 103 ms median with those siblings and 3,055 → 101 ms with another 3,200 unrelated documents. One-path, no-path and broad controls had overlapping ranges. An unscoped audit over 256 one-document collections regressed from 134 to 237 ms because each collection needs its own probes. These results apply to the measured distributions.
+
+Check complete reports apart from clocks, including fingerprints, truncation, errors and exits. A repeated mid-audit change must still return `changed_during_audit` and exit 5.
+
 ## Open Questions
 
 None.
