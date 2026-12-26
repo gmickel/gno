@@ -381,7 +381,7 @@ function getParentPath(relPath: string): string {
 }
 
 export default function DocView({ navigate }: PageProps) {
-  const [doc, setDoc] = useState<DocData | null>(null);
+  const [doc, setDoc] = useState<(DocData & { loadId: number }) | null>(null);
   // undefined = not answered yet (offer neither locality-dependent action),
   // null = fetch failed (fail closed: treat the client as remote).
   const [serverCapabilities, setServerCapabilities] = useState<
@@ -486,6 +486,7 @@ export default function DocView({ navigate }: PageProps) {
     setLoading(true);
     setError(null);
     setDoc(null);
+    setResolvedWikiLinks([]);
     setEditingTags(false);
     setTagSaveSuccess(false);
 
@@ -500,7 +501,7 @@ export default function DocView({ navigate }: PageProps) {
       if (fetchError) {
         setError(fetchError);
       } else if (data) {
-        setDoc(data);
+        setDoc({ ...data, loadId: currentRequestId });
       }
     });
   }, [currentUri]);
@@ -523,19 +524,6 @@ export default function DocView({ navigate }: PageProps) {
   useEffect(() => {
     loadDocument();
   }, [loadDocument]);
-
-  useEffect(() => {
-    if (!doc?.docid) {
-      setResolvedWikiLinks([]);
-      return;
-    }
-
-    void apiFetch<{ links: OutgoingLink[] }>(
-      `/api/doc/${encodeURIComponent(doc.docid)}/links?type=wiki`
-    ).then(({ data }) => {
-      setResolvedWikiLinks(data?.links ?? []);
-    });
-  }, [doc?.docid]);
 
   useEffect(() => {
     if (latestDocEvent?.uri !== currentUri) {
@@ -2290,9 +2278,11 @@ export default function DocView({ navigate }: PageProps) {
               />
               <OutgoingLinksPanel
                 docId={doc.docid}
+                key={doc.loadId}
                 onNavigate={(uri) =>
                   navigate(`/doc?uri=${encodeURIComponent(uri)}`)
                 }
+                onWikiLinks={setResolvedWikiLinks}
               />
               <RelatedNotesSidebar
                 docId={doc.docid}

@@ -1,3 +1,4 @@
+import "../../helpers/dom";
 import { describe, expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 

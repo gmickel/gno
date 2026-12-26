@@ -53,11 +53,6 @@ interface SearchResponse {
   results: SearchResult[];
 }
 
-interface DocLookupResponse {
-  docid: string;
-  uri: string;
-}
-
 interface SectionsResponse {
   sections: DocumentSection[];
 }
@@ -84,7 +79,9 @@ export function QuickSwitcher({
   const [favoriteCollections, setFavoriteCollections] = useState<
     FavoriteCollection[]
   >([]);
-  const [sections, setSections] = useState<DocumentSection[]>([]);
+  const [sectionData, setSectionData] = useState<
+    (SectionsResponse & { location: string; uri: string }) | null
+  >(null);
   const [loading, setLoading] = useState(false);
   const requestIdRef = useRef(0);
 
@@ -101,32 +98,25 @@ export function QuickSwitcher({
   }, [open]);
 
   useEffect(() => {
-    if (!open || !location.startsWith("/doc?")) {
-      setSections([]);
-      return;
-    }
+    setSectionData(null);
+    if (!open || !location.startsWith("/doc?")) return;
 
-    const target = parseDocumentDeepLink(
-      location.includes("?") ? `?${location.split("?")[1] ?? ""}` : ""
+    const { uri } = parseDocumentDeepLink(
+      new URL(location, window.location.origin).search
     );
-    if (!target.uri) {
-      setSections([]);
-      return;
-    }
+    if (!uri.trim()) return;
 
-    void apiFetch<DocLookupResponse>(
-      `/api/doc?uri=${encodeURIComponent(target.uri)}`
+    let cancelled = false;
+    void apiFetch<SectionsResponse>(
+      `/api/doc/by-uri/sections?uri=${encodeURIComponent(uri)}`
     ).then(({ data }) => {
-      if (!data?.docid) {
-        setSections([]);
-        return;
+      if (!cancelled && data?.sections) {
+        setSectionData({ location, uri, sections: data.sections });
       }
-      void apiFetch<SectionsResponse>(
-        `/api/doc/${encodeURIComponent(data.docid)}/sections`
-      ).then(({ data: sectionData }) => {
-        setSections(sectionData?.sections ?? []);
-      });
     });
+    return () => {
+      cancelled = true;
+    };
   }, [location, open]);
 
   useEffect(() => {
@@ -290,13 +280,13 @@ export function QuickSwitcher({
     );
   }, [query]);
   const filteredSections = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-    return sections.filter(
+    if (!open || sectionData?.location !== location) return [];
+    return sectionData.sections.filter(
       (section) =>
         !normalizedQuery ||
         section.title.toLowerCase().includes(normalizedQuery)
     );
-  }, [query, sections]);
+  }, [location, normalizedQuery, open, sectionData]);
   const hasQuery = query.trim().length > 0;
   const hasPriorityMatches =
     filteredSections.length > 0 ||
@@ -313,6 +303,30 @@ export function QuickSwitcher({
         filteredRecentItems.map((item) => item.href).join(","),
       ].join("|"),
     [filteredRecentItems, filteredSections, normalizedQuery, results]
+  );
+
+  const sectionGroup = sectionData && filteredSections.length > 0 && (
+    <CommandGroup heading="Sections">
+      {filteredSections.map((section) => (
+        <CommandItem
+          key={section.anchor}
+          onSelect={() => {
+            navigate(
+              `${buildDocDeepLink({
+                uri: sectionData.uri,
+                view: "rendered",
+              })}#${section.anchor}`
+            );
+            onOpenChange(false);
+          }}
+          value={`${section.title} section heading outline`}
+        >
+          <SearchIcon />
+          <span>{section.title}</span>
+          <CommandShortcut>{`H${section.level}`}</CommandShortcut>
+        </CommandItem>
+      ))}
+    </CommandGroup>
   );
 
   return (
@@ -335,37 +349,7 @@ export function QuickSwitcher({
           {loading ? "Searching..." : "No matching documents."}
         </CommandEmpty>
 
-        {hasQuery && filteredSections.length > 0 && (
-          <CommandGroup heading="Sections">
-            {filteredSections.map((section) => {
-              const target = parseDocumentDeepLink(
-                location.includes("?") ? `?${location.split("?")[1] ?? ""}` : ""
-              );
-              if (!target.uri) {
-                return null;
-              }
-              return (
-                <CommandItem
-                  key={section.anchor}
-                  onSelect={() => {
-                    navigate(
-                      `${buildDocDeepLink({
-                        uri: target.uri,
-                        view: "rendered",
-                      })}#${section.anchor}`
-                    );
-                    onOpenChange(false);
-                  }}
-                  value={`${section.title} section heading outline`}
-                >
-                  <SearchIcon />
-                  <span>{section.title}</span>
-                  <CommandShortcut>{`H${section.level}`}</CommandShortcut>
-                </CommandItem>
-              );
-            })}
-          </CommandGroup>
-        )}
+        {hasQuery && sectionGroup}
 
         {hasQuery && results.length > 0 && (
           <CommandGroup heading="Documents">
@@ -463,37 +447,7 @@ export function QuickSwitcher({
             </>
           )}
 
-        {!hasQuery && filteredSections.length > 0 && (
-          <CommandGroup heading="Sections">
-            {filteredSections.map((section) => {
-              const target = parseDocumentDeepLink(
-                location.includes("?") ? `?${location.split("?")[1] ?? ""}` : ""
-              );
-              if (!target.uri) {
-                return null;
-              }
-              return (
-                <CommandItem
-                  key={section.anchor}
-                  onSelect={() => {
-                    navigate(
-                      `${buildDocDeepLink({
-                        uri: target.uri,
-                        view: "rendered",
-                      })}#${section.anchor}`
-                    );
-                    onOpenChange(false);
-                  }}
-                  value={`${section.title} section heading outline`}
-                >
-                  <SearchIcon />
-                  <span>{section.title}</span>
-                  <CommandShortcut>{`H${section.level}`}</CommandShortcut>
-                </CommandItem>
-              );
-            })}
-          </CommandGroup>
-        )}
+        {!hasQuery && sectionGroup}
 
         {hasQuery && filteredRecentItems.length > 0 && (
           <CommandGroup heading="Recent">

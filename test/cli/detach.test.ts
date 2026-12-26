@@ -6,7 +6,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -1175,13 +1175,5 @@ describe("detach helper", () => {
       expect(exitCodeFor(new CliError("VALIDATION", "x"))).toBe(1);
       expect(exitCodeFor(new CliError("RUNTIME", "x"))).toBe(2);
     });
-  });
-
-  // Suppress unused import warning; keeps safeRm/chmod/readFile in scope for
-  // future tests if needed.
-  test("imports resolve", () => {
-    expect(typeof chmod).toBe("function");
-    expect(typeof readFile).toBe("function");
-    expect(typeof rm).toBe("function");
   });
 });

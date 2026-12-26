@@ -1,7 +1,12 @@
-import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { apiOk, renderWithUser } from "../../helpers/dom";
+import {
+  screen,
+  waitFor,
+  within,
+  apiOk,
+  renderWithUser,
+} from "../../helpers/dom";
 
 const apiFetch = mock(async (..._args: unknown[]) => apiOk<unknown>({}));
 
