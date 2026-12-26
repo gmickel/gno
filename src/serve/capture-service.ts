@@ -150,13 +150,13 @@ export type ResidentCapturePlanResult =
       status: number;
     };
 
-const listCollectionRelPaths = async (
-  store: Pick<SqliteAdapter, "listDocuments">,
+export const listCollectionRelPaths = async (
+  store: Pick<SqliteAdapter, "listCollisionRelPaths">,
   collection: string
 ): Promise<string[]> => {
-  const result = await store.listDocuments(collection);
+  const result = await store.listCollisionRelPaths(collection);
   if (!result.ok) throw new Error(result.error.message);
-  return result.value.map((entry) => entry.relPath);
+  return result.value;
 };
 
 const readCandidateClipIdentity = async (
