@@ -21,6 +21,8 @@ No storage migration, authorization, billing, deletion or user-visible change. N
 
 A 30,000-document tree response used only four fields after mapping entire document rows. A probe also showed that omitting validation would hide corruption.
 
+Keep `typed_metadata` as the fifth column. Skipping validation in a control changed all 18 corrupt-data responses from 500 to 200. With validation intact, six paired runs on 30,000 synthetic rows reduced median loopback HTTP latency from 58.4 to 22.1 ms without metadata and from 76.1 to 30.5 ms with metadata. The 100-row timings overlapped.
+
 ## Open Questions
 
 None.

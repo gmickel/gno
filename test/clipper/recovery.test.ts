@@ -225,7 +225,7 @@ describe("browser clipper recovery", () => {
 
   test("classifies capture-store failures as runtime errors", async () => {
     const failingStore = {
-      listDocuments: async () => ({
+      listCollisionRelPaths: async () => ({
         ok: false as const,
         error: { message: "database unavailable" },
       }),

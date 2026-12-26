@@ -622,7 +622,7 @@ describe("document lifecycle API", () => {
       ],
     });
     const store = {
-      listDocuments: async () => ({ ok: true as const, value: [] }),
+      listCollisionRelPaths: async () => ({ ok: true as const, value: [] }),
     };
     const req = new Request("http://localhost/api/docs", {
       method: "POST",
@@ -658,7 +658,7 @@ describe("document lifecycle API", () => {
     };
     let synced: DocumentRow | null = null;
     const store = {
-      listDocuments: async () => ({ ok: true as const, value: [] }),
+      listCollisionRelPaths: async () => ({ ok: true as const, value: [] }),
       getDocument: async () => ({ ok: true as const, value: synced }),
     };
     const req = new Request("http://localhost/api/capture", {
@@ -731,7 +731,7 @@ describe("document lifecycle API", () => {
       ],
     });
     const store = {
-      listDocuments: async () => ({ ok: true as const, value: [] }),
+      listCollisionRelPaths: async () => ({ ok: true as const, value: [] }),
     };
 
     for (const body of [
@@ -784,7 +784,10 @@ describe("document lifecycle API", () => {
       contexts: [],
     };
     const store = {
-      listDocuments: async () => ({ ok: true as const, value: [existing] }),
+      listCollisionRelPaths: async () => ({
+        ok: true as const,
+        value: [existing.relPath],
+      }),
       getDocument: async () => ({ ok: true as const, value: existing }),
     };
     const req = new Request("http://localhost/api/capture", {
@@ -837,7 +840,10 @@ describe("document lifecycle API", () => {
     expect(body.folderPath).toBe("projects/research");
   });
 
-  test("duplicates editable markdown files", async () => {
+  test.each([
+    ["copy.md", "copy.md"],
+    ["doc.md", "doc-2.md"],
+  ])("duplicate preview and execution agree for %s", async (name, expected) => {
     const doc = createDoc(tmpDir);
     const sourcePath = join(tmpDir, "doc.md");
     await writeFile(sourcePath, "# Hello");
@@ -855,15 +861,27 @@ describe("document lifecycle API", () => {
     });
     const store = {
       ...createMockStore(doc),
-      listDocuments: async () =>
-        ({ ok: true as const, value: [doc] }) as StoreResult<DocumentRow[]>,
+      listCollisionRelPaths: async () => ({
+        ok: true as const,
+        value: [doc.relPath],
+      }),
       getLinksForDoc: async () => ({ ok: true as const, value: [] }) as never,
       getBacklinksForDoc: async () =>
         ({ ok: true as const, value: [] }) as never,
     };
+    const preview = await handleRefactorPlan(
+      ctxHolder,
+      store as never,
+      "#abc123",
+      new Request("http://localhost/api/docs/abc123/refactor-plan", {
+        method: "POST",
+        body: JSON.stringify({ operation: "duplicate", name }),
+      })
+    );
+    expect(await preview.json()).toMatchObject({ nextRelPath: expected });
     const req = new Request("http://localhost/api/docs/abc123/duplicate", {
       method: "POST",
-      body: JSON.stringify({ name: "copy.md" }),
+      body: JSON.stringify({ name }),
     });
 
     const res = await handleDuplicateDoc(
@@ -874,7 +892,8 @@ describe("document lifecycle API", () => {
     );
     expect(res.status).toBe(200);
     const body = (await res.json()) as { relPath: string };
-    expect(body.relPath).toBe("copy.md");
+    expect(body.relPath).toBe(expected);
+    expect(await Bun.file(join(tmpDir, body.relPath)).text()).toBe("# Hello");
   });
 
   test("moves editable markdown files to another folder", async () => {
