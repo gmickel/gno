@@ -49,6 +49,24 @@ describe("sanitizePublishMarkdown private attachment boundary", () => {
     ).toBeTrue();
   });
 
+  test("discovers an embed formed by stripping a private image", async () => {
+    const result = await sanitizePublishMarkdown(
+      "See !![private](_internal/x.png)[[plot.png]]",
+      {
+        basenameIndex: new Map([["plot.png", ["a/plot.png", "b/plot.png"]]]),
+        collectionRoot: await makeRoot(),
+        noteSlug: "private-boundary",
+        sourceRelPath: "note.md",
+      }
+    );
+
+    expect(result.warnings).toMatchObject([
+      { kind: "internal-reference-stripped" },
+    ]);
+    expect(result.diagnostics).toMatchObject([{ code: "ASSET_AMBIGUOUS" }]);
+    expect(result.markdown.trim()).toBe("See");
+  });
+
   test("does not broaden the private boundary to remote URLs or excluded code", async () => {
     const root = await makeRoot();
     const source = [

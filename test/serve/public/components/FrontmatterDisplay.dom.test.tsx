@@ -1,7 +1,6 @@
-import { screen } from "@testing-library/react";
 import { describe, expect, test } from "bun:test";
 
-import { renderWithUser } from "../../../helpers/dom";
+import { screen, renderWithUser } from "../../../helpers/dom";
 
 describe("FrontmatterDisplay", () => {
   test("renders YAML link arrays as clickable links and tags as chips", async () => {

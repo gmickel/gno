@@ -51,11 +51,6 @@ describe("formatDocForEmbedding", () => {
     expect(formatted).toBe("title: none | text: Some content");
   });
 
-  test("handles undefined title", () => {
-    const formatted = formatDocForEmbedding("Some content", undefined);
-    expect(formatted).toBe("title: none | text: Some content");
-  });
-
   test("handles empty title", () => {
     const formatted = formatDocForEmbedding("Some content", "");
     expect(formatted).toBe("title: none | text: Some content");
