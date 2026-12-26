@@ -3,7 +3,7 @@
  * (R1-R4, A3, A5-A9, A11).
  */
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 // node:fs/promises: filesystem structure ops for fixtures, no Bun equivalent.
 import { mkdir, mkdtemp, rename, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -248,6 +248,90 @@ describe("workspace resolution order (R2, R3)", () => {
     // plain [[Roadmap]] prefers the file named Roadmap.md in work.
     expect(explicitAi?.targetCollection).toBe("ai");
     expect(implicitAi?.targetCollection).toBe("work");
+  });
+});
+
+describe("automatic graph link resolution", () => {
+  const source = {
+    collection: "ai",
+    relPath: "Agents/Planner.md",
+    explicit: false,
+  };
+  const markdown = (count: number): GraphLinkTarget[] =>
+    Array.from({ length: count }, (_, index) => ({
+      targetRefNorm: index === 0 ? "Private.md" : `missing-${index}.md`,
+      targetCollection: "ai",
+      linkType: "markdown",
+      source,
+    }));
+
+  test("uses one indexed statement through 300 distinct Markdown targets, then one bulk scan", async () => {
+    fixture = await openLinkWorkspaceFixture();
+    const db = fixture.store.getRawDb();
+    const queries = spyOn(db, "query");
+    const scans = spyOn(db, "prepare");
+    try {
+      for (const count of [128, 129, 299, 300, 301]) {
+        const distinct = markdown(count);
+        const targets = [
+          ...distinct,
+          ...distinct,
+          ...distinct,
+          { ...distinct[0]!, source: { ...source, explicit: true } },
+        ];
+        queries.mockClear();
+        scans.mockClear();
+        const actual = resolveGraphLinkTargets(db, targets);
+        expect(queries).toHaveBeenCalledTimes(count <= 300 ? 1 : 0);
+        expect(scans).toHaveBeenCalledTimes(count <= 300 ? 0 : 1);
+        expect(actual[0]).toMatchObject({
+          targetCollection: "ai",
+          matchCount: 1,
+          matchRank: 5,
+          scope: "same-collection",
+        });
+        expect(actual[1]).toBeNull();
+        expect(actual[count]).toBe(actual[0]);
+        expect(actual.at(-1)?.scope).toBe("explicit-collection");
+        queries.mockClear();
+        scans.mockClear();
+        expect(actual).toEqual(resolveGraphLinkTargets(db, targets, "sql"));
+        expect(queries).toHaveBeenCalledTimes(count <= 300 ? 1 : 2);
+        expect(actual).toEqual(resolveGraphLinkTargets(db, targets, "bulk"));
+        expect(scans).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      queries.mockRestore();
+      scans.mockRestore();
+    }
+  });
+
+  test("keeps the bulk scan for batches mixed with explicit or workspace wiki links", async () => {
+    fixture = await openLinkWorkspaceFixture();
+    const db = fixture.store.getRawDb();
+    const scans = spyOn(db, "prepare");
+    try {
+      for (const explicit of [true, false]) {
+        const wiki: GraphLinkTarget = {
+          linkType: "wiki",
+          targetRefNorm: explicit ? "roadmap" : "shared",
+          targetCollection: "ai",
+          source: { ...source, explicit },
+        };
+        scans.mockClear();
+        const targets = [...markdown(129), wiki];
+        const actual = resolveGraphLinkTargets(db, targets);
+        expect(scans).toHaveBeenCalledTimes(1);
+        expect(actual.at(-1)).toMatchObject(
+          explicit
+            ? { scope: "explicit-collection", matchCount: 1 }
+            : { traversable: false, matchCount: 2 }
+        );
+        expect(actual).toEqual(resolveGraphLinkTargets(db, targets, "sql"));
+      }
+    } finally {
+      scans.mockRestore();
+    }
   });
 });
 

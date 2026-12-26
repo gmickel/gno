@@ -15,12 +15,13 @@ import type { CollectionSyncResult } from "../../src/ingestion";
 import type { SqliteAdapter } from "../../src/store/sqlite/adapter";
 
 import { defaultSyncService } from "../../src/ingestion";
-import { CollectionWatchService } from "../../src/serve/watch-service";
-import { safeRm } from "../helpers/cleanup";
+import { useWatchClock } from "./helpers/watch-clock";
 import {
   createSyncResult,
   installWatchServiceSyncReset,
 } from "./helpers/watch-service-fixtures";
+
+const clock = useWatchClock();
 
 installWatchServiceSyncReset();
 
@@ -91,7 +92,7 @@ describe("exact-only top-level error authority", () => {
         });
       }) as typeof defaultSyncService.syncPaths;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         collections: [coll("notes", root)],
         eventBus: null,
         scheduler: null,
@@ -108,9 +109,9 @@ describe("exact-only top-level error authority", () => {
         }),
       });
       service.start();
-      await Bun.sleep(60);
+      await clock.advance(60);
       cb?.("change", "note.md");
-      await Bun.sleep(1_800);
+      await clock.advance(1_800);
       expect(pathCalls).toBeGreaterThanOrEqual(3);
       expect(pathCalls).toBeLessThanOrEqual(6);
       expect(batches.every((b) => b.includes("note.md"))).toBe(true);
@@ -118,7 +119,7 @@ describe("exact-only top-level error authority", () => {
       expect(service.getState().queuedCollections).toEqual([]);
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -159,7 +160,7 @@ describe("exact-only top-level error authority", () => {
         });
       }) as typeof defaultSyncService.syncPaths;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         collections: [coll("notes", root)],
         eventBus: null,
         scheduler: {
@@ -175,17 +176,17 @@ describe("exact-only top-level error authority", () => {
         }),
       });
       service.start();
-      await Bun.sleep(40);
+      await clock.advance(40);
       cb?.("change", "a.md");
       cb?.("change", "b.md");
-      await Bun.sleep(1_400);
+      await clock.advance(1_400);
       expect(pathCalls).toBeGreaterThanOrEqual(2);
       expect(schedulerPaths.filter((p) => p === "a.md").length).toBe(1);
       expect(schedulerPaths).toContain("b.md");
       expect(service.getState().queuedCollections).toEqual([]);
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 });
@@ -205,7 +206,7 @@ describe("callback contract", () => {
           files: [{ relPath: "note.md", status: "unchanged" }],
         })) as typeof defaultSyncService.syncPaths;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         collections: [coll("notes", root)],
         eventBus: null,
         scheduler: {
@@ -228,14 +229,14 @@ describe("callback contract", () => {
         }),
       });
       service.start();
-      await Bun.sleep(50);
+      await clock.advance(50);
       cb?.("change", "note.md");
-      await Bun.sleep(500);
+      await clock.advance(500);
       expect(complete).toBe(1);
       expect(schedulerPaths).toEqual([]);
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -254,7 +255,7 @@ describe("callback contract", () => {
           files: [{ relPath: "gone.md", status: "updated" }],
         })) as typeof defaultSyncService.syncCollection;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         collections: [coll("notes", rootA)],
         eventBus: null,
         scheduler: {
@@ -279,14 +280,13 @@ describe("callback contract", () => {
         }) as never,
       });
       service.start();
-      await Bun.sleep(60);
+      await clock.advance(60);
       service.updateCollections([coll("notes", rootB)]);
-      await Bun.sleep(900);
+      await clock.advance(900);
       expect(complete).toBeGreaterThanOrEqual(1);
       await service.dispose();
     } finally {
-      await safeRm(rootA);
-      await safeRm(rootB);
+      await clock.cleanup(rootA, rootB);
     }
   });
 
@@ -321,7 +321,7 @@ describe("callback contract", () => {
         });
       }) as typeof defaultSyncService.syncPaths;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         collections: [coll("notes", root)],
         eventBus: null,
         scheduler: null,
@@ -338,16 +338,16 @@ describe("callback contract", () => {
         }),
       });
       service.start();
-      await Bun.sleep(40);
+      await clock.advance(40);
       cb?.("change", "a.md");
       cb?.("change", "b.md");
-      await Bun.sleep(1_200);
+      await clock.advance(1_200);
       expect(completeScopes.length).toBeGreaterThanOrEqual(2);
       expect(completeScopes[0]?.includes("a.md")).toBe(true);
       expect(completeScopes[0]?.includes("b.md")).toBe(true);
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 });

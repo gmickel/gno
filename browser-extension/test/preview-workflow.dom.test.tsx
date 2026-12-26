@@ -1,7 +1,6 @@
-import { act, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { describe, expect, mock, test } from "bun:test";
 
+import { act, screen, userEvent, waitFor } from "../../test/helpers/dom";
 import { extraction, previewResponse, receiptResponse } from "./fixtures";
 
 describe("browser clipper preview workflow", () => {
