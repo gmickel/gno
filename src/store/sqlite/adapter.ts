@@ -4615,10 +4615,9 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
 
       const transaction = db.transaction(() => {
         // Delete existing tags from this source
-        db.run("DELETE FROM doc_tags WHERE document_id = ? AND source = ?", [
-          documentId,
-          source,
-        ]);
+        db.query<unknown, [number, TagSource]>(
+          "DELETE FROM doc_tags WHERE document_id = ? AND source = ?"
+        ).run(documentId, source);
 
         // Insert new tags (skip duplicates from other source)
         if (tags.length > 0) {
@@ -4997,19 +4996,17 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
         // Link edits without a changed source identity cannot be located from
         // the prior document inventory, especially alongside unrelated changes.
         // Persist full-recovery authority in the same transaction as those edits.
-        db.run(
+        db.query<unknown, [number]>(
           `UPDATE graph_projection_state SET dirty = 1, in_progress = 1
           WHERE id = 1 AND EXISTS (
             SELECT 1 FROM graph_reference_documents r JOIN documents d ON d.id = r.document_id
             WHERE d.id = ? AND r.source_hash IS d.source_hash AND r.mirror_hash IS d.mirror_hash
-          )`,
-          [documentId]
-        );
+          )`
+        ).run(documentId);
         // Delete existing links from this source
-        db.run("DELETE FROM doc_links WHERE source_doc_id = ? AND source = ?", [
-          documentId,
-          source,
-        ]);
+        db.query<unknown, [number, DocLinkSource]>(
+          "DELETE FROM doc_links WHERE source_doc_id = ? AND source = ?"
+        ).run(documentId, source);
 
         // Insert new links
         if (links.length > 0) {
