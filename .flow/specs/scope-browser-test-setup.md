@@ -21,6 +21,16 @@ No test deletion, glob-based omission, special bypass flags, runtime changes or 
 
 An isolated three-test invocation spent most of its startup and about 39 MiB of RSS on a DOM it did not use. Verify other suites before changing initialization.
 
+Browser tests import the DOM helper so globals exist when Testing Library binds
+to the document. Keep reset and cleanup in the preload because Bun scopes hooks
+registered by a test module to the first importing file. Include clipper
+extraction and preview, navigation and PDF dependencies in standalone checks.
+
+Across 20 warmed, alternating pairs on Bun 1.4.2, the three-test CLI median
+fell from 105.4 to 10.6 ms elapsed, 123.1 to 10.4 ms CPU and 70.9 to 25.9 MiB
+peak RSS. Bun 1.4.1, 1.4.2 and 1.5.0 each passed 6,794 tests with three existing
+skips and an empty test temporary directory.
+
 ## Open Questions
 
 None.
