@@ -19,7 +19,8 @@ function containsLowerTerm(haystack: string, lowerTerms: string[]): boolean {
  * Retains store filter semantics; lexical runtime language remains reserved. */
 export function buildEligibleDocumentQuery(
   options: DocumentEligibilityOptions,
-  db?: Database
+  db?: Database,
+  exclusionMatch?: string
 ): { sql: string; params: (string | number)[] } {
   // Build tag filter conditions using EXISTS subqueries
   const conditions: string[] = ["d.active = 1"];
@@ -140,12 +141,39 @@ export function buildEligibleDocumentQuery(
       options.semanticMetadata || options.excludeMetadata
     );
 
-    // Omit content_chunks join when no text exclusions are requested; check
-    // document-level metadata once per document and short-circuit denied docs.
+    // Drive only the pre-scan from the unbounded MATCH, even when a
+    // collection index would tempt SQLite to start with all its documents.
+    let owners = `documents d${hashPin}`;
+    let scanParams = params;
+    let scanConditions = conditions;
+    if (hasExclude && exclusionMatch) {
+      owners =
+        "documents_fts CROSS JOIN documents d ON d.id = documents_fts.rowid";
+      scanConditions = ["documents_fts MATCH ?", ...conditions];
+      scanParams = [exclusionMatch, ...params];
+
+      // On broad terms, skip postings outside a single collection's ID
+      // range. IDs can interleave, so keep the exact collection predicates.
+      const collection =
+        options.collection ||
+        (options.collections?.length === 1
+          ? options.collections[0]
+          : undefined);
+      if (collection) {
+        scanConditions.push(
+          `documents_fts.rowid BETWEEN
+             (SELECT min(id) FROM documents WHERE collection = ?) AND
+             (SELECT max(id) FROM documents WHERE collection = ?)`
+        );
+        scanParams.push(collection, collection);
+      }
+    }
+
+    // Omit content_chunks when only document metadata is requested.
     const sql = hasExclude
       ? `SELECT d.id, d.title, d.author, d.content_type, d.categories, COALESCE(d.record_source_path, d.rel_path) AS path, cc.text
-         FROM documents d${hashPin} LEFT JOIN content_chunks cc ON cc.mirror_hash = d.mirror_hash
-         WHERE ${conditions.join(" AND ")}`
+         FROM ${owners} LEFT JOIN content_chunks cc ON cc.mirror_hash = d.mirror_hash
+         WHERE ${scanConditions.join(" AND ")}`
       : `SELECT d.id, d.title, d.author, d.content_type, d.categories, COALESCE(d.record_source_path, d.rel_path) AS path, NULL AS text
          FROM documents d${hashPin}
          WHERE ${conditions.join(" AND ")}`;
@@ -165,7 +193,7 @@ export function buildEligibleDocumentQuery(
     const denied = new Set<number>();
     const checkedDocs = new Set<number>();
     try {
-      for (const row of stmt.iterate(...params)) {
+      for (const row of stmt.iterate(...scanParams)) {
         if (denied.has(row.id)) continue;
         if (!checkedDocs.has(row.id)) {
           checkedDocs.add(row.id);

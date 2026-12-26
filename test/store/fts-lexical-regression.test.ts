@@ -6,6 +6,7 @@
  * by title/path vs body, collection filtering, and malformed lexical input.
  */
 
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,6 +14,7 @@ import { join } from "node:path";
 
 import type { ChunkInput } from "../../src/store/types";
 
+import { TYPED_METADATA_INGEST_VERSION } from "../../src/core/typed-metadata";
 import { SqliteAdapter } from "../../src/store";
 import { safeRm } from "../helpers/cleanup";
 
@@ -78,6 +80,55 @@ describe("FTS lexical regressions", () => {
     await adapter.upsertChunks(mirrorHash, input.chunks);
     await adapter.rebuildFtsForHash(mirrorHash);
   }
+
+  test("exclusions and ranking see the same snapshot across a concurrent edit", async () => {
+    await setupDocument({
+      relPath: "note.md",
+      title: "Original",
+      markdown: "cerulean",
+      chunks: [{ seq: 0, pos: 0, text: "cerulean", startLine: 1, endLine: 1 }],
+    });
+    const db = adapter.getRawDb();
+    const writer = new Database(dbPath);
+    const query = db.query.bind(db);
+    db.query = ((sql: string) => {
+      if (sql.includes("bm25(")) {
+        writer.run("UPDATE documents SET title = 'Draft'");
+      }
+      return query(sql);
+    }) as typeof db.query;
+    const options = { exclude: ["draft"] };
+    try {
+      const result = await adapter.searchFts("cerulean", options);
+      if (!result.ok) throw new Error(result.error.message);
+      expect(result.value.map((row) => row.title)).toEqual(["Original"]);
+    } finally {
+      Reflect.deleteProperty(db, "query");
+      writer.close();
+    }
+    const edited = await adapter.searchFts("cerulean", options);
+    if (!edited.ok) throw new Error(edited.error.message);
+    expect(edited.value).toEqual([]);
+  });
+
+  test("filtered exclusions still fail on malformed metadata outside MATCH", async () => {
+    await setupDocument({
+      relPath: "unrelated.md",
+      markdown: "ordinary",
+      chunks: [{ seq: 0, pos: 0, text: "ordinary", startLine: 1, endLine: 1 }],
+    });
+    adapter
+      .getRawDb()
+      .run("UPDATE documents SET typed_metadata = '{', ingest_version = ?", [
+        TYPED_METADATA_INGEST_VERSION,
+      ]);
+    const result = await adapter.searchFts("cerulean", {
+      exclude: ["draft"],
+      filter: { op: "eq", key: "approved", value: true },
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe("QUERY_FAILED");
+  });
 
   test("finds hyphenated compounds as written", async () => {
     await setupDocument({
@@ -274,6 +325,33 @@ describe("FTS lexical regressions", () => {
     expect(filtered.value).toHaveLength(1);
     expect(filtered.value[0]?.collection).toBe("notes");
     expect(filtered.value[0]?.relPath).toBe("notes-hit.md");
+  });
+
+  test("single-collection exclusions respect both ends and interleaved owners", async () => {
+    for (const [collection, relPath] of [
+      ["notes", "first.md"],
+      ["docs", "other.md"],
+      ["notes", "last.md"],
+    ] as const) {
+      await setupDocument({
+        collection,
+        relPath,
+        markdown: "cerulean",
+        chunks: [
+          { seq: 0, pos: 0, text: "cerulean", startLine: 1, endLine: 1 },
+        ],
+      });
+    }
+    for (const exclude of ["first", "last"]) {
+      const result = await adapter.searchFts("cerulean", {
+        collections: ["notes"],
+        exclude: [exclude],
+      });
+      if (!result.ok) throw new Error(result.error.message);
+      expect(result.value.map((row) => row.relPath)).toEqual([
+        exclude === "first" ? "last.md" : "first.md",
+      ]);
+    }
   });
 
   test("does not leak raw FTS syntax failures for unmatched quotes", async () => {
