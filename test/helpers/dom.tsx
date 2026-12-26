@@ -1,7 +1,19 @@
+import type { RenderOptions } from "@testing-library/react";
 import type { ReactElement } from "react";
 
-import { render, type RenderOptions } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+// Both screen and userEvent capture the document when their modules load.
+export const {
+  act,
+  cleanup,
+  createEvent,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} = await import("@testing-library/react");
+const { default: userEvent } = await import("@testing-library/user-event");
 
 export function renderWithUser(
   ui: ReactElement,
