@@ -21,6 +21,8 @@ Only reuse where search is available and the caller supplied no embedding. No ne
 
 On 1,000 synthetic Markdown notes with 3,000 reusable chunks, an isolated rename and reindex fell from 962 to 840 ms. The independent challenge found matching v2 and retrieval behavior, including ties and byte repairs.
 
+Across eight paired runs on 1,000 notes, median sync and embedding time after a folder rename fell from 1,433 to 1,176 ms. Both versions bound all 3,000 owners. The change avoided 6,000 v1 writes. With all 1,000 rows missing in a separate control, both versions restored every row and the join cost about 4 ms. A single edited note showed no measurable benefit.
+
 ## Open Questions
 
 None.
