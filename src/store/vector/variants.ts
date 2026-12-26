@@ -520,6 +520,21 @@ export class VectorVariantStore {
     >(
       "SELECT variant_id, embedding FROM vector_variants WHERE partition_id = ? AND input_hash = ?"
     );
+    // Stored embeddings are NOT NULL. Return NULL only for an exact byte
+    // match so missing or different mirror rows still get repaired.
+    const selectForReuse =
+      this.searchAvailable && validRows.some((row) => !row.embedding)
+        ? this.db.query<
+            { variant_id: number; embedding: Uint8Array | null },
+            [string, string]
+          >(`
+            SELECT v.variant_id,
+              CASE WHEN m.embedding = v.embedding THEN NULL ELSE v.embedding END AS embedding
+            FROM vector_variants v
+            LEFT JOIN ${this.tableName} m ON m.variant_id = v.variant_id
+            WHERE v.partition_id = ? AND v.input_hash = ?
+          `)
+        : selectVariant;
     const insertVariant = this.db.query<
       { variant_id: number },
       [string, string, Uint8Array]
@@ -598,7 +613,8 @@ export class VectorVariantStore {
 
     const variantIds: number[] = [];
     for (const { owner, embedding } of validRows) {
-      const existing = selectVariant.get(this.partitionId, owner.inputHash);
+      const lookup = embedding ? selectVariant : selectForReuse;
+      const existing = lookup.get(this.partitionId, owner.inputHash);
       let variantId: number;
       let updatedExistingEmbedding = false;
       if (!existing) {
@@ -664,7 +680,7 @@ export class VectorVariantStore {
         }
       } else {
         variantId = existing.variant_id;
-        if (deleteVec && insertVec) {
+        if (deleteVec && insertVec && existing.embedding !== null) {
           deleteVec.run(variantId);
           insertVec.run(variantId, existing.embedding);
         }
