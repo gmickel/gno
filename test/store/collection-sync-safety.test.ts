@@ -315,6 +315,89 @@ test("explicit sync removals delete; unlisted collections are kept", async () =>
   expect(await indexedDocuments("notes")).toBe(0);
 });
 
+test("stale membership uses exact names even with malformed inputs", async () => {
+  const store = new SqliteAdapter();
+  const opened = await store.open(dbPath, createDefaultConfig().ftsTokenizer);
+  if (!opened.ok) throw new Error(opened.error.message);
+  try {
+    const db = store.getRawDb();
+    db.run(`INSERT INTO collections (name, path, pattern)
+            VALUES ('0', '/', '*'), ('00', '/', '*'), (NULL, '/', '*')`);
+    const names = ["NOTES", "notes\0extra", "0", "0"];
+    const result = await store.listStaleCollections(names);
+    // SQLite permits NULL in this TEXT PRIMARY KEY despite the TS type.
+    expect<unknown>(result.ok && result.value).toEqual([
+      { name: null, documents: 0 },
+      { name: "00", documents: 0 },
+      { name: "notes", documents: 1 },
+    ]);
+
+    const cyclic: unknown[] = [];
+    cyclic.push(cyclic);
+    for (const value of [
+      null,
+      Object("notes"),
+      { toJSON: () => "notes" },
+      0n,
+      cyclic,
+    ]) {
+      const name = value as string;
+      expect(store.staleIndexedCollections([name])).toEqual([
+        { name: "notes", documents: 1 },
+      ]);
+      const refused = await store.syncCollections([
+        { ...collection("notes"), name },
+      ]);
+      expect(refused.ok ? null : refused.error.code).toBe("STALE_COLLECTIONS");
+    }
+  } finally {
+    await store.close();
+  }
+});
+
+test("sync rechecks inactive documents and rolls back a failed explicit removal", async () => {
+  const store = new SqliteAdapter();
+  const opened = await store.open(dbPath, createDefaultConfig().ftsTokenizer);
+  if (!opened.ok) throw new Error(opened.error.message);
+  try {
+    const db = store.getRawDb();
+    const notes = [collection("notes")];
+    expect((await store.syncCollections(notes)).ok).toBe(true);
+    const writer = new SqliteAdapter();
+    try {
+      const ready = await writer.open(
+        dbPath,
+        createDefaultConfig().ftsTokenizer
+      );
+      if (!ready.ok) throw new Error(ready.error.message);
+      expect(
+        (await writer.syncCollections([...notes, collection("sandbox")])).ok
+      ).toBe(true);
+      writer
+        .getRawDb()
+        .run("UPDATE documents SET active = 0, collection = 'sandbox'");
+    } finally {
+      await writer.close();
+    }
+    const refused = await store.syncCollections(notes);
+    expect(refused.ok ? null : refused.error.code).toBe("STALE_COLLECTIONS");
+    db.run(`CREATE TEMP TRIGGER reject_insert BEFORE INSERT ON collections
+            BEGIN SELECT RAISE(FAIL, 'failed after removal'); END`);
+    const failed = await store.syncCollections(notes, {
+      remove: ["sandbox"],
+    });
+    expect(failed).toMatchObject({
+      ok: false,
+      error: { code: "QUERY_FAILED", message: "failed after removal" },
+    });
+    expect(store.staleIndexedCollections([])).toEqual([
+      { name: "sandbox", documents: 1 },
+    ]);
+  } finally {
+    await store.close();
+  }
+});
+
 test("an open client stops reading once another client indexes a collection it omits", async () => {
   const owner = await createGnoClient({ config: configWith("notes"), dbPath });
   try {

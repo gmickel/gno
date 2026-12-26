@@ -64,6 +64,10 @@ None.
 - speed-up-repeated-section-quote-resolution
 - reduce-repeated-provenance-audit-path-checks
 - speed-up-calendar-exception-date-membership
+- reuse-the-private-cli-links-audit-graph
+- narrow-graph-neighbor-lookups-on-small-pages
+- reduce-record-source-lookup-overhead-in-targeted-indexing
+- avoid-image-discovery-when-markdown-has-no-image-marker
 
 ## Goal log
 
@@ -75,3 +79,8 @@ None.
 - 2026-12-26 — Landed narrow-collision-planning-reads in #405 after all checks. Measured status, graph, collection and conversion costs. Parked a trace export experiment over scope and error-order regressions.
 - 2026-12-26 — Landed lighten-browse-tree-reads in #404 after 17 successful checks. Rejected backlink query fusion after regressions on common names and hubs. Scoped duplicate indexing and journal reads with independent controls. Parked separate stream, index reporting and input validation defects.
 - 2026-12-26 — Landed trim-replay-source-lookups in #410 after 17 checks. The redundant-test PR removed 200 cases, with full-suite times within run-to-run variation. Scoped vector reuse, statement preparation, repeated quotes, provenance path lists and calendar date checks. Rejected skipping a context verification snapshot and parked a separate compilation check.
+- 2026-12-26 — Landed count-legacy-status-chunks-once in #419 on its checked head. Finished full source reads and independent challenges. Parked four further reproduced defects and a separate documentation mismatch. Scoped the remaining measured read optimizations. Ended database discovery after rounds 13 and 14 found no worthwhile change.
+- 2026-12-26 — Landed skip-empty-graph-levels in #420 on a green refreshed head. Completed the first 36 PRs and identified one independent export scan win. All 18,865 audit findings received second readings. The read-only deletion estimate is 8,070 distinct lines. Verified all seven contributor changes together in isolation after resolving a test import, with a 2.90× reduction in the longest local Linux test step.
+- 2026-12-26 — Published 37 PRs including #431. Five cost changes landed. The remaining 32 await merge decisions. Fixed browser import order on #403 and rechecked it with #411. A single isolated three-shard run of seven changes with refreshed weights took 95.580 s across 771 files with 6,604 passes and three skips. Hosted #395 alone went from 14m40s to 5m25s in one comparison.
+- 2026-12-26 — Landed the 14 approved low-risk changes on refreshed commits with passing CI (#402, #406, #407, #399, #426, #412, #431, #423, #398, #401, #413, #397, #409, #428). #431 passed its macOS retry without changes. #421 and #427 remain outside the approved set. The operator requested bounded independent review before landing the 16 medium- and high-risk PRs.
+- 2026-12-26 — Landed all 16 medium- and high-risk PRs through #418 after bounded independent reviews. Fixed a reproduced transient admission failure in #411 and retained the specified rollback in #416 after a counterexample with a custom trigger. Verified the final SHIP for every reviewed head and the exact trees of all 30 approved merges against passing CI. Refreshed #395 measured 12m17s to 5m48s in hosted CI. Only #421 and #427 remain open pending separate consent.

@@ -122,6 +122,30 @@ describe("REST section targets", () => {
     expect(Object.keys(body)).toEqual(["sections"]);
   });
 
+  test("sections use the requested URI even on a docid collision, with no fallback on a miss", async () => {
+    const other = await upsertDoc("# Other", "other.md");
+    const current = await upsertDoc("# Current");
+    store
+      .getRawDb()
+      .run("UPDATE documents SET docid = ? WHERE uri = ?", [
+        other.docid,
+        current.uri,
+      ]);
+    const sections = (uri: string) =>
+      handleDocSections(
+        store,
+        other.docid,
+        new Request(
+          `http://localhost/api/doc/${encodeURIComponent(other.docid)}/sections?uri=${encodeURIComponent(uri)}`
+        )
+      );
+
+    expect(await (await sections(current.uri)).json()).toEqual({
+      sections: [{ anchor: "current", level: 1, line: 1, title: "Current" }],
+    });
+    expect((await sections("gno://notes/missing.md")).status).toBe(404);
+  });
+
   for (const fixture of SECTION_SEMANTIC_CASES) {
     test(`create+resolve ${fixture.id}`, async () => {
       const captureDoc = await upsertDoc(fixture.captureContent, "capture.md");

@@ -88,6 +88,87 @@ test("legacy default sync never invokes chunking or rewrites source metadata", a
   );
 });
 
+test("ordinary sync refreshes only new or stale shared projections across collections", async () => {
+  const other = { ...collection, name: "other", path: join(root, "other") };
+  value(await store.syncCollections([collection, other]));
+  const body = "# Shared evidence\n";
+  const service = new SyncService();
+  const db = store.getRawDb();
+  db.exec(`
+    CREATE TEMP TABLE refreshed(path TEXT);
+    CREATE TEMP TRIGGER track_fts AFTER UPDATE OF fts_mirror_hash ON documents
+    BEGIN INSERT INTO refreshed VALUES (new.rel_path); END;
+  `);
+  const refreshed = () =>
+    db.query("SELECT path FROM refreshed ORDER BY path").values().flat();
+  const paths = ["body", "clean", "marker", "missing", "path", "title"].map(
+    (name) => `${name}.md`
+  );
+  for (const path of paths) await Bun.write(join(other.path, path), body);
+  expect((await service.syncCollection(other, store)).filesAdded).toBe(6);
+  expect(refreshed()).toEqual(paths);
+  db.exec(`
+    UPDATE documents_fts SET body = 'old' WHERE filepath = 'body.md';
+    UPDATE documents_fts SET title = 'old' WHERE filepath = 'title.md';
+    UPDATE documents_fts SET filepath = 'old' WHERE filepath = 'path.md';
+    DELETE FROM documents_fts WHERE filepath = 'missing.md';
+    UPDATE documents SET fts_mirror_hash = NULL WHERE rel_path = 'marker.md';
+    DELETE FROM refreshed;
+  `);
+  await Bun.write(join(collection.path, "new.md"), body);
+  const result = await service.syncPaths(collection, store, ["new.md"]);
+  expect(result.filesAdded).toBe(1);
+  expect(refreshed()).toEqual(
+    [...paths.filter((p) => p !== "clean.md"), "new.md"].sort()
+  );
+  expect(
+    db
+      .query(`SELECT count(*) AS n FROM documents d
+      JOIN documents_fts f ON f.rowid = d.id
+      JOIN content c ON c.mirror_hash = d.mirror_hash
+      WHERE d.fts_mirror_hash = d.mirror_hash AND f.filepath = d.rel_path
+        AND f.title = d.title AND f.body = c.markdown
+        AND documents_fts MATCH 'evidence'`)
+      .get()
+  ).toEqual({ n: 7 });
+
+  db.exec(
+    "DELETE FROM refreshed; UPDATE documents SET ingest_version = 0 WHERE rel_path = 'new.md'"
+  );
+  expect(
+    (await service.syncPaths(collection, store, ["new.md"])).filesUpdated
+  ).toBe(1);
+  expect(refreshed()).toEqual([...paths, "new.md"].sort());
+});
+
+test("a failed shared FTS repair rolls back the new owner and retries cleanly", async () => {
+  const service = new SyncService();
+  const body = "# Shared evidence\n";
+  await Bun.write(join(collection.path, "first.md"), body);
+  expect((await service.syncCollection(collection, store)).filesAdded).toBe(1);
+  const db = store.getRawDb();
+  db.exec(`
+    UPDATE documents_fts SET body = 'old';
+    CREATE TEMP TRIGGER fail_repair BEFORE UPDATE OF fts_mirror_hash ON documents
+    WHEN new.rel_path = 'first.md'
+    BEGIN SELECT RAISE(ABORT, 'failed shared repair'); END;
+  `);
+  await Bun.write(join(collection.path, "second.md"), body);
+  const sync = () => service.syncPaths(collection, store, ["second.md"]);
+  const failed = await sync();
+  expect(failed.filesErrored).toBe(1);
+  expect(failed.files?.[0]?.errorMessage).toContain("failed shared repair");
+  expect(
+    value(await store.getDocument(collection.name, "second.md"))
+  ).toBeNull();
+  expect(db.query("SELECT body FROM documents_fts").all()).toEqual([
+    { body: "old" },
+  ]);
+  db.exec("DROP TRIGGER fail_repair");
+  expect((await sync()).filesAdded).toBe(1);
+  expect(value(await store.searchFts("evidence", {}))).toHaveLength(2);
+});
+
 test("policy changes rechunk shared cached content and targeted reset restores defaults", async () => {
   await Bun.write(join(collection.path, "a.md"), markdown);
   await Bun.write(join(collection.path, "b.md"), markdown);

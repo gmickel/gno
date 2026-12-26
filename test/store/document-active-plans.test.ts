@@ -173,3 +173,78 @@ test.each(pinned)("$name plans on the mirror_hash index", async ({ run }) => {
     expect(plan.join("\n")).toContain(MIRROR_HASH_INDEX);
   }
 });
+
+test("graph pages probe by docid only for bounded, ordinary eligibility", async () => {
+  db.run("BEGIN");
+  try {
+    db.run(
+      "INSERT INTO collections (name, path) VALUES ('notes', '/notes'), ('other', '/other')"
+    );
+    const add = db.query(`
+      INSERT INTO documents (collection, rel_path, source_hash, source_mime, source_ext,
+        source_size, source_mtime, docid, uri, active, typed_metadata, ingest_version)
+      VALUES (?, ?, 'hash', 'text/markdown', '.md', 1, '2026-01-01', ?, ?, ?, ?, 7)
+    `);
+    add.run("notes", "z.md", "#same", "gno://notes/z.md", 1, "{}");
+    add.run("notes", "a.md", "#same", "gno://notes/a.md", 1, "{}");
+    add.run("notes", "old.md", "#same", "gno://notes/old.md", 0, "{");
+    add.run("other", "copy.md", "#same", "gno://other/copy.md", 1, "{");
+    add.run(
+      "notes",
+      "untagged.md",
+      "#same",
+      "gno://notes/untagged.md",
+      1,
+      "{}"
+    );
+    add.run("notes", "bad.md", "#other", "gno://notes/bad.md", 1, "{");
+    db.run(`INSERT INTO doc_tags (document_id, tag, source)
+            SELECT id, 'review', 'user' FROM documents WHERE rel_path != 'untagged.md'`);
+
+    const scope = {
+      collection: "notes",
+      semanticMetadata: true,
+      excludeMetadata: true,
+      tagsAll: ["review"],
+    };
+    const page = () =>
+      capturedDocumentSql(async () => {
+        const result = await adapter.getDocumentsByDocids(["#same"], {
+          collection: "notes",
+          activeOnly: true,
+          eligibility: scope,
+        });
+        expect(result.ok && result.value.map((doc) => doc.relPath)).toEqual([
+          "z.md",
+          "a.md",
+        ]);
+      });
+    const sql = await page();
+    expect(planOf(sql[0]!).join(" ")).toContain(
+      "USING COVERING INDEX idx_documents_docid"
+    );
+    expect(planOf(sql[1]!).join(" ")).toContain(
+      "USING INDEX idx_documents_docid"
+    );
+
+    const malformed = await adapter.getDocumentsByDocids(["#same"], {
+      collection: "notes",
+      activeOnly: true,
+      eligibility: {
+        ...scope,
+        filter: { op: "exists", key: "field", value: false },
+      },
+    });
+    expect(malformed).toMatchObject({
+      ok: false,
+      error: { code: "QUERY_FAILED", message: "malformed JSON" },
+    });
+
+    for (let i = 0; i < 128; i++) {
+      add.run("other", `${i}.md`, "#same", `gno://other/${i}.md`, 1, "{}");
+    }
+    expect((await page()).at(-1)).toContain("id IN (SELECT id FROM");
+  } finally {
+    db.run("ROLLBACK");
+  }
+});
