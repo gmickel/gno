@@ -19,7 +19,9 @@ Ordinary shared-mirror ingestion only. No changes to explicit rebuild and recove
 
 ## Decision Context
 
-The fourth fresh search found 45,150 full-text rewrites for 300 identical files. Checking only the mirror marker lost repairs. Compare all fields and prove vector freshness under both changed and unchanged inputs.
+Only a successful ordinary file upsert supplies the document ID to the layout writer. Always rewrite that owner. Skip a sibling only after matching its marker and actual full-text row. A marker-only control left five of ten active projections incorrect. A broader filter also changed vector activation on direct layout refreshes.
+
+Seven alternating sync runs per version on 300 identical 1 KB templates reduced median time from 4,141 to 179 ms and full-text rewrites from 45,150 to 300. Unique-file timings overlapped. Owner reads and body comparisons still grow quadratically for one large group. Peak process memory rose from 106 to 116 MiB on 64 identical 12.8 KB files.
 
 ## Open Questions
 
