@@ -21,6 +21,12 @@ No parser dependency, format, schema or safety threshold changes.
 
 A 1,200-row inline-code table repeatedly triggered costly code exclusion parsing. Equal-length plain text is a diagnostic comparison. The performance claim requires identical input.
 
+File preparation can skip code exclusions only when the revision has neither `[` nor `{{`. Logseq block embeds such as `{{embed ((id))}}` need no brackets. Check each revision independently and pass an explicit empty link list to the change journal so it still records headings, dates and typed edges. Keep the shared exclusion parser for other consumers, including bare URL audits. Recheck the two openers whenever link syntax expands.
+
+Measured on Bun 1.5.0 with one CPU, alternating three runs of each build against the same synthetic notes. Each run took the median of five edits to eight 1,200-row tables with one code span per row. Median `gno update` wall time fell from 3,515 ms (run medians 3,465–3,725) to 240 ms (231–273). Both builds returned all eight notes byte for byte and reported 80 chunks. One real link kept the full parse, with no measurable speedup.
+
+Ten alternating edits adding or removing a link produced identical links, backlinks and structural deltas on both builds. Keep differential tests for each revision, identical re-ingest and relocation, including escaped cell pipes, code spans, comments, Unicode positions and bracket-free relations.
+
 ## Open Questions
 
 None.
