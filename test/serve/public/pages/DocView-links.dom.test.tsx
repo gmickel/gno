@@ -57,19 +57,12 @@ if (process.env.GNO_DOC_LINKS_CHILD !== "1") {
       links: [{ ...wiki, resolvedUri: undefined, resolved: false }],
       meta: { resolutionAvailable: true },
     });
-  const failed = (status: number) =>
-    Response.json(
-      {
-        error:
-          status === 409
-            ? {
-                code: "EGRESS_POLICY_CHANGED",
-                message: "Collection policy changed; retry",
-              }
-            : { code: "RUNTIME", message: "Unavailable" },
-      },
-      { status }
-    );
+  const failed = (status: number, code = "RUNTIME") =>
+    Response.json({ error: { code, message: "Unavailable" } }, { status });
+  const transient = [
+    [409, "EGRESS_POLICY_CHANGED"],
+    [429, "RATE_LIMITED"],
+  ] as const;
   const calls: string[] = [];
   let respond: (endpoint: string) => Response | Promise<Response>;
   let changed = false;
@@ -161,10 +154,37 @@ if (process.env.GNO_DOC_LINKS_CHILD !== "1") {
     expect(calls).toEqual([path, wikiPath, path]);
   });
 
-  test.each([401, 403, 409, 429])(
-    "does not retry a rejected read (%i)",
-    async (status) => {
-      respond = () => failed(status);
+  test.each(transient)(
+    "a fresh wiki read can succeed after %i %s",
+    async (status, code) => {
+      respond = (url) => (url === path ? failed(status, code) : wikiOnly());
+      render(page);
+      await waitFor(() => expect(preview()).toBe(href));
+      expect(screen.getByText("Retry")).toBeTruthy();
+      expect(calls).toEqual([path, wikiPath]);
+    }
+  );
+
+  test.each(transient)(
+    "a second %i %s leaves the preview unresolved without another read",
+    async (status, code) => {
+      respond = () => failed(status, code);
+      render(page);
+      await screen.findByText("Retry");
+      expect(preview()).toBe("/search?query=Roadmap");
+      expect(calls).toEqual([path, wikiPath]);
+    }
+  );
+
+  test.each([
+    [401, "UNAUTHORIZED"],
+    [403, "FORBIDDEN"],
+    [409, "STALE_COLLECTIONS"],
+    [429, "RUNTIME"],
+  ] as const)(
+    "does not retry a definitive rejection (%i %s)",
+    async (status, code) => {
+      respond = () => failed(status, code);
       render(page);
       await screen.findByText("Retry");
       expect(preview()).toBe("/search?query=Roadmap");
@@ -172,13 +192,22 @@ if (process.env.GNO_DOC_LINKS_CHILD !== "1") {
     }
   );
 
+  test("a non-JSON 403 still stops the read", async () => {
+    respond = () => new Response("Forbidden", { status: 403 });
+    render(page);
+    await screen.findByText("Retry");
+    expect(preview()).toBe("/search?query=Roadmap");
+    expect(calls).toEqual([path]);
+  });
+
   test("a rejected wiki fallback cannot reuse the previous load's success", async () => {
     respond = mixed;
     const view = render(page);
     await waitFor(() => expect(preview()).toBe(href));
     changed = true;
     view.rerender(<DocView navigate={() => undefined} />);
-    respond = (url) => failed(url === path ? 500 : 409);
+    respond = (url) =>
+      url === path ? failed(500) : failed(409, "EGRESS_POLICY_CHANGED");
     fireEvent.click(await screen.findByText("Reload"));
     await screen.findByText("Retry");
     expect(calls).toEqual([path, path, wikiPath]);
