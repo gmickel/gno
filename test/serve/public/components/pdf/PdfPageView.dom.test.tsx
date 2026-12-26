@@ -1,3 +1,5 @@
+// pdfjs reads DOMMatrix when the PDF modules load.
+import "../../../../helpers/happy-dom";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";

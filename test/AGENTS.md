@@ -57,6 +57,12 @@ and fails when anything escapes the sweep.
 
 ## Test Patterns
 
+### DOM React Tests
+
+Import React Testing Library functions from `test/helpers/dom.tsx`. It sets up
+`happy-dom` before `screen` and `userEvent` bind to the document. A test that
+only needs browser globals can use a side-effect import of the same helper.
+
 ### Basic Test
 
 ```typescript

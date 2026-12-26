@@ -1,6 +1,9 @@
 import type { RenderOptions } from "@testing-library/react";
 import type { ReactElement } from "react";
 
+import { registerDom } from "../preload/happy-dom";
+import { windowInstance } from "./happy-dom";
+
 // Both screen and userEvent capture the document when their modules load.
 export const {
   act,
@@ -13,7 +16,10 @@ export const {
   waitFor,
   within,
 } = await import("@testing-library/react");
-const { default: userEvent } = await import("@testing-library/user-event");
+export const { default: userEvent } =
+  await import("@testing-library/user-event");
+
+registerDom(windowInstance, cleanup);
 
 export function renderWithUser(
   ui: ReactElement,

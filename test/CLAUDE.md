@@ -67,15 +67,12 @@ and fails when anything escapes the sweep.
 
 ### DOM React Tests
 
-Interactive React tests run under `bun test` with `happy-dom` preloaded via
-`bunfig.toml`.
-
-Use `test/helpers/dom.tsx`:
+Import React Testing Library functions from `test/helpers/dom.tsx`. It sets up
+`happy-dom` before `screen` and `userEvent` bind to the document. A test that
+only needs browser globals can use a side-effect import of the same helper.
 
 ```typescript
-import { screen } from "@testing-library/react";
-
-import { renderWithUser } from "../../helpers/dom";
+import { renderWithUser, screen } from "../../helpers/dom";
 
 const { user } = renderWithUser(<MyComponent />);
 await user.click(screen.getByRole("button", { name: "Open" }));

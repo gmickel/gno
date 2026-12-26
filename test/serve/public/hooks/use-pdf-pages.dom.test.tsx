@@ -1,3 +1,5 @@
+// pdfjs reads DOMMatrix when the PDF modules load.
+import "../../../helpers/happy-dom";
 import type React from "react";
 
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
