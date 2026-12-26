@@ -21,6 +21,12 @@ No model, parser format, recurrence policy, indexing or stored layout changes. N
 
 A stress calendar with 50,000 additional dates and 50,000 distinct exceptions took about 2.8 seconds on update. A small calendar showed no meaningful gap.
 
+Build a set from the sorted, TZID-qualified exceptions only when both explicit lists have entries. Keep the raw RRULE exclusions separate. Three identical inclusions at a limit of two still yield one anchor and a truncation notice because the limit counts inclusions before deduplication.
+
+Five alternating runs per version on Bun 1.5.0 with fresh indexes and the same folded 50,000 + 50,000 event put median `gno update --json` at 2,884 ms before and 225 ms after. Ordinary calendars and 300 dates per list showed no clear difference. With one inclusion and 50,000 disjoint exceptions, median adapter time rose from 38.1 to 40.8 ms.
+
+Compare full records, errors, warnings and CLI results apart from elapsed time. For this fixture's UTC dates and 98 fixed event characters, 58,820 dates per list fit the event limit and 58,821 produced a partial snapshot on both versions. The 64-anchor output limit does not cap the input lists.
+
 ## Open Questions
 
 None.
