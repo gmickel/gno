@@ -81,6 +81,7 @@ import type {
   MemoryEligibleDocument,
   MemoryEligibleDocumentsOptions,
   MigrationResult,
+  ReplaySource,
   RetrievalTraceAppendResult,
   RetrievalTraceBundle,
   RetrievalTraceCursor,
@@ -1961,6 +1962,49 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
     return getStoredTraceExportBundle(this.ensureOpen(), exportId);
   }
 
+  async listReplaySources(
+    sourceHashes: ReadonlySet<string>
+  ): Promise<StoreResult<ReplaySource[]>> {
+    try {
+      // Keep the full listing's scan order and validate unrelated metadata
+      // in the same snapshot, even for a case with only URI/docid targets.
+      const rows = this.ensureOpen()
+        .query<
+          Pick<
+            DbDocumentRow,
+            "source_hash" | "mirror_hash" | "active" | "typed_metadata"
+          >,
+          [string]
+        >(
+          `SELECT source_hash, mirror_hash, active, typed_metadata
+           FROM documents NOT INDEXED
+           WHERE typed_metadata IS NOT NULL
+              OR source_hash IN (SELECT value FROM json_each(?))`
+        )
+        .all(JSON.stringify([...sourceHashes]));
+      const sources: ReplaySource[] = [];
+      for (const row of rows) {
+        if (row.typed_metadata) parseStoredTypedMetadata(row.typed_metadata);
+        if (sourceHashes.has(row.source_hash)) {
+          sources.push({
+            sourceHash: row.source_hash,
+            mirrorHash: row.mirror_hash,
+            active: row.active === 1,
+          });
+        }
+      }
+      return ok(sources);
+    } catch (cause) {
+      return err(
+        "QUERY_FAILED",
+        cause instanceof Error
+          ? cause.message
+          : "Failed to list replay sources",
+        cause
+      );
+    }
+  }
+
   async getOrCreateRetrievalTraceRedactionSecret(): Promise<
     StoreResult<string>
   > {
@@ -2906,26 +2950,54 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
 
   async listActiveDocumentsForBrowse(
     collection?: string
-  ): Promise<StoreResult<DocumentRow[]>> {
+  ): Promise<
+    StoreResult<
+      Pick<
+        DocumentRow,
+        "collection" | "relPath" | "recordSourcePath" | "active"
+      >[]
+    >
+  > {
     try {
       const db = this.ensureOpen();
+      type BrowseRow = Pick<
+        DbDocumentRow,
+        | "collection"
+        | "rel_path"
+        | "record_source_path"
+        | "active"
+        | "typed_metadata"
+      >;
+      const select = `SELECT collection, rel_path, record_source_path, active, typed_metadata
+                      FROM documents`;
       const rows = collection
         ? db
-            .query<DbDocumentRow, [string]>(
-              `SELECT * FROM documents
+            .query<BrowseRow, [string]>(
+              `${select}
                WHERE collection = ? AND active = 1
                ORDER BY rel_path ASC, id ASC`
             )
             .all(collection)
         : db
-            .query<DbDocumentRow, []>(
-              `SELECT * FROM documents
+            .query<BrowseRow, []>(
+              `${select}
                WHERE active = 1
                ORDER BY collection ASC, rel_path ASC, id ASC`
             )
             .all();
 
-      return ok(rows.map(mapDocumentRow));
+      return ok(
+        rows.map((row) => {
+          // Keep mapDocumentRow's corruption check even though Browse omits metadata.
+          if (row.typed_metadata) parseStoredTypedMetadata(row.typed_metadata);
+          return {
+            collection: row.collection,
+            relPath: row.rel_path,
+            recordSourcePath: row.record_source_path,
+            active: row.active === 1,
+          };
+        })
+      );
     } catch (cause) {
       return err(
         "QUERY_FAILED",

@@ -2,7 +2,7 @@
 
 import type { SearchResult } from "../pipeline/types";
 import type {
-  DocumentRow,
+  ReplaySource,
   RetrievalTraceExportManifestRow,
   StoreResult,
 } from "../store/types";
@@ -114,8 +114,8 @@ const targetMatchesEvidence = (
 const resolveDocument = async (
   deps: RetrievalReplayDeps,
   qrel: RetrievalQrel,
-  documents: DocumentRow[]
-): Promise<StoreResult<DocumentRow | null>> => {
+  documents: ReplaySource[]
+): Promise<StoreResult<ReplaySource | null>> => {
   if (qrel.target.sourceHash) {
     const matching = documents.filter(
       (document) => document.sourceHash === qrel.target.sourceHash
@@ -141,7 +141,7 @@ const resolveDocument = async (
 
 const sourceState = (
   qrel: RetrievalQrel,
-  document: DocumentRow | null
+  document: ReplaySource | null
 ): RetrievalReplaySourceState => {
   if (!document) return "missing";
   if (!document.active) return "inactive";
@@ -236,7 +236,11 @@ const replayCase = async (
     ReturnType<typeof buildRetrievalTraceFingerprints>
   >
 ): Promise<RetrievalReplayCaseResult> => {
-  const documents = await deps.store.listDocuments();
+  const documents = deps.store.listReplaySources
+    ? await deps.store.listReplaySources(
+        new Set(source.qrels.flatMap(({ target }) => target.sourceHash ?? []))
+      )
+    : await deps.store.listDocuments();
   const candidateResult = await runRetrievalReplayCandidate(
     deps,
     source,
