@@ -21,6 +21,10 @@ No changes to validation rules, visibility, policy, storage or publish destinati
 
 A local export of a 1,200-row table with inline code spent most of its measured CPU in three image discovery passes. The existing directory walk optimization leaves those scans in place.
 
+Both supported image syntaxes need a literal `!`. Check the current input separately on every call. Removing a private image can join text into a new embed that still needs resolution.
+
+Seven interleaved loopback runs on Bun 1.5.0 reduced median table export from 692 to 1.88 ms on aa5c357d and from 697 to 1.82 ms on the separate #413 snapshot d5184839. Ten HTTP responses matched apart from timestamps. PNG-only timing differences fell within run-to-run variation.
+
 ## Open Questions
 
 None.
