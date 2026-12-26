@@ -391,7 +391,7 @@ describe("REST document mutation host paths", () => {
       watchService: null,
     } as unknown as ContextHolder;
     const docStore = {
-      listDocuments: async () => ({ ok: true as const, value: [] }),
+      listCollisionRelPaths: async () => ({ ok: true as const, value: [] }),
     } as never;
     const post = (route: string, body: object) =>
       new Request(`http://127.0.0.1:${PORT}${route}`, {

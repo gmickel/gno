@@ -19,8 +19,7 @@ import {
   classifyDirtyHints,
   WATCHER_FALLBACK_BUDGET,
 } from "../../src/serve/watch-reconciliation";
-import { CollectionWatchService } from "../../src/serve/watch-service";
-import { safeRm } from "../helpers/cleanup";
+import { useWatchClock } from "./helpers/watch-clock";
 import {
   portableWatchOptions,
   createPortableWatcherFs,
@@ -29,6 +28,8 @@ import {
   createSyncResult,
   installWatchServiceSyncReset,
 } from "./helpers/watch-service-fixtures";
+
+const clock = useWatchClock();
 
 installWatchServiceSyncReset();
 
@@ -139,7 +140,7 @@ describe("proven removal authority", () => {
     try {
       await writeFile(join(root, "slot.md"), "was-file");
       // Baseline snapshot while still a file.
-      const serviceBoot = new CollectionWatchService({
+      const serviceBoot = clock.create({
         ...portableWatchOptions(),
         collections: [coll("notes", root)],
         eventBus: null,
@@ -150,10 +151,10 @@ describe("proven removal authority", () => {
         watchFactory: fakeWatch(() => undefined),
       });
       serviceBoot.start();
-      await Bun.sleep(200);
+      await clock.advance(200);
       await serviceBoot.dispose();
 
-      await safeRm(join(root, "slot.md"));
+      await clock.cleanup(join(root, "slot.md"));
       await mkdir(join(root, "slot.md"), { recursive: true });
       await writeFile(join(root, "slot.md", "child.md"), "child");
 
@@ -180,7 +181,7 @@ describe("proven removal authority", () => {
         });
       }) as typeof defaultSyncService.syncPaths;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         ...portableWatchOptions(),
         collections: [coll("notes", root)],
         eventBus: null,
@@ -193,10 +194,10 @@ describe("proven removal authority", () => {
         }),
       });
       service.start();
-      await Bun.sleep(150);
+      await clock.advance(150);
       // Force fallback so store sees slot.md as removal vs disk dir children.
       cb?.("rename", "slot.md");
-      await Bun.sleep(900);
+      await clock.advance(900);
       expect(inactiveBatches.some((b) => b.includes("slot.md"))).toBe(true);
       expect(inactive).toContain("slot.md");
       expect(syncBatches.some((b) => b.includes("slot.md/child.md"))).toBe(
@@ -205,7 +206,7 @@ describe("proven removal authority", () => {
       expect(syncBatches.every((b) => !b.includes("slot.md"))).toBe(true);
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -240,7 +241,7 @@ describe("proven removal authority", () => {
       expect(classified.candidates).not.toContain("special.md");
       expect(classified.removals).toContain("special.md");
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -261,7 +262,7 @@ describe("proven removal authority", () => {
       expect(inactive).toEqual(["was-file.md"]);
       expect(result.files?.[0]?.status).toBe("updated");
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 });
@@ -291,7 +292,7 @@ describe("overflow progression to full sync", () => {
         });
       }) as typeof defaultSyncService.syncCollection;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         ...portableWatchOptions(),
         collections: [coll("notes", root)],
         eventBus: null,
@@ -311,7 +312,7 @@ describe("overflow progression to full sync", () => {
       });
       service.start();
       cb?.("change", null);
-      await Bun.sleep(1_200);
+      await clock.advance(1_200);
       expect(collectionCalls).toBeGreaterThanOrEqual(1);
       expect(collectionCalls).toBeLessThanOrEqual(4);
       // Must not thrash identical dirty classification via syncPaths only.
@@ -319,7 +320,7 @@ describe("overflow progression to full sync", () => {
       expect(service.getState().queuedCollections).toEqual([]);
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -368,7 +369,7 @@ describe("overflow progression to full sync", () => {
       }) as typeof defaultSyncService.syncPaths;
 
       // Service: real baseline, then entryCeiling 0 forces snapshot overflow→full.
-      const service = new CollectionWatchService({
+      const service = clock.create({
         ...portableWatchOptions(),
         collections: [coll("notes", root)],
         eventBus: null,
@@ -387,16 +388,16 @@ describe("overflow progression to full sync", () => {
         }),
       });
       service.start();
-      await Bun.sleep(150);
+      await clock.advance(150);
       cb?.("change", null);
-      await Bun.sleep(1_200);
+      await clock.advance(1_200);
       expect(collectionCalls).toBeGreaterThanOrEqual(1);
       expect(collectionCalls).toBeLessThanOrEqual(4);
       expect(pathCalls).toBeLessThanOrEqual(1);
       expect(service.getState().queuedCollections).toEqual([]);
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 });
