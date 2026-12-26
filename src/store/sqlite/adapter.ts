@@ -7384,29 +7384,29 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
               configuredJson
             );
 
-      // Chunks of active documents only (deduplicated by canonical chunk);
-      // content_chunks keeps rows of deleted documents until cleanup.
-      const chunkCount =
-        db
-          .query<{ count: number }, [string | null, string | null]>(
-            `
-            SELECT COUNT(*) as count
-            FROM content_chunks
-            WHERE mirror_hash IN (
-              SELECT mirror_hash FROM documents
-              WHERE active = 1 AND mirror_hash IS NOT NULL
-                AND (? IS NULL OR collection IN (SELECT value FROM json_each(?)))
-            )
-          `
-          )
-          .get(configuredJson, configuredJson)?.count ?? 0;
-
-      // Embedding backlog: skip legacy content_vectors scan when variantStatus is present.
-      const embeddingBacklog = variantStatus
-        ? variantStatus.backlog
+      // The legacy join yields one row per active canonical chunk, including
+      // chunks with no fresh vector. Verified variants supply their own backlog.
+      const { total: chunkCount, backlog: embeddingBacklog } = variantStatus
+        ? {
+            total:
+              db
+                .query<{ count: number }, [string | null, string | null]>(
+                  `
+                  SELECT COUNT(*) as count
+                  FROM content_chunks
+                  WHERE mirror_hash IN (
+                    SELECT mirror_hash FROM documents
+                    WHERE active = 1 AND mirror_hash IS NOT NULL
+                      AND (? IS NULL OR collection IN (SELECT value FROM json_each(?)))
+                  )
+                `
+                )
+                .get(configuredJson, configuredJson)?.count ?? 0,
+            backlog: variantStatus.backlog,
+          }
         : (db
             .query<
-              { count: number },
+              { total: number; backlog: number },
               [
                 string | null,
                 string | null,
@@ -7430,14 +7430,14 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
                 ))
                 GROUP BY mirror_hash, seq
               )
-              SELECT COUNT(*) AS count
+              SELECT COUNT(*) AS total,
+                     COUNT(*) FILTER (WHERE mv.mirror_hash IS NULL) AS backlog
               FROM active_mirrors am
               JOIN content_chunks c ON c.mirror_hash = am.mirror_hash
               LEFT JOIN matching_vectors mv
                 ON mv.mirror_hash = c.mirror_hash
                 AND mv.seq = c.seq
                 AND mv.embedded_at >= c.created_at
-              WHERE mv.mirror_hash IS NULL
             `
             )
             .get(
@@ -7446,7 +7446,7 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
               embedModel,
               embedModel,
               embedFingerprint
-            )?.count ?? 0);
+            ) ?? { total: 0, backlog: 0 });
 
       // Recent errors (last 24h)
       const recentErrorsRow = db
