@@ -19,7 +19,9 @@ Only section target resolution. No protocol, stored data or selection policy cha
 
 ## Decision Context
 
-On an 18,000-heading manual, the SDK spent about 400 ms resolving a repeated quote. A monotone heading traversal can avoid rechecking millions of impossible spans.
+Quote hits advance through the document. Each parsed heading starts on a distinct line, and its span ends before the next heading of equal or lower level. Track only the enclosing spans, starting at the title offset. This leaves child markers with the parent and preserves the structural pass that can replace a candidate without changing its position.
+
+Nine alternating SDK trials on the same edited 18,000-heading manual measured median resolution at 438 ms before and 47 ms after. At 2,000 headings it was 7.7 ms and 3.1 ms. Short notes and unchanged documents showed no clear improvement. Full ordered results and transport projections matched across 19,263 differential cases, plus 48 SDK error comparisons.
 
 ## Open Questions
 
