@@ -21,6 +21,10 @@ Ordinary small graph-neighbor pages only. Keep existing semantics and full fallb
 
 On 50,000 notes, 15-neighbor queries spent about 30 ms materializing a full eligibility list. Independent checks rejected a generic rewrite on error handling, large ID groups and colliding IDs.
 
+The ordinary graph page can carry one collection and up to 16 required tags. Keep every other filter on the original SQL. The page limit of 60 distinct docids does not bound the number of matching documents. One extra statement checks that the docid index exists and that there is no 129th matching owner across all collections. The final read applies the full eligibility predicate and returns all matching rows in ID order.
+
+Across 21 interleaved pairs on 50,000 synthetic notes, a tagged 15-ID SDK query went from 17.25 to 1.42 ms median, with 20 to 21 statements. A 60-ID page on 120 notes after ANALYZE cost 0.03 ms more at the median, within overlapping interquartile ranges. With 12,500 unrelated copies sharing one ID, the probe selected the original lookup.
+
 ## Open Questions
 
 None.
