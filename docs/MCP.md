@@ -60,8 +60,9 @@ resources. GNO registers 38 tools in default read-only mode and 60 when writes
 are explicitly enabled (the default `full` profile; the opt-in `core` profile
 advertises 7 read tools plus 2 write tools, see [Tool Profiles](#tool-profiles)):
 
-- **Tools (read)**: gno_context, gno_context_verify, gno_ask, gno_recall, gno_search, gno_vsearch, gno_query, gno_query_diagnose, gno_get, gno_section, gno_multi_get, gno_peek, gno_status, gno_audit, gno_egress_policy_get, gno_egress_check, gno_egress_audit_list, gno_egress_audit_show, gno_egress_audit_status, gno_changes, gno_diff, gno_impact, gno_trace_list, gno_trace_show, gno_list_tags, gno_links, gno_backlinks, gno_similar, gno_graph, gno_graph_query, gno_graph_neighbors, gno_graph_path, gno_sessions_status
+- **Tools (read)**: gno_context, gno_context_verify, gno_context_compiled_preview, gno_context_compiled_check, gno_ask, gno_recall, gno_search, gno_vsearch, gno_query, gno_query_diagnose, gno_get, gno_section, gno_multi_get, gno_peek, gno_status, gno_audit, gno_egress_policy_get, gno_egress_check, gno_egress_audit_list, gno_egress_audit_show, gno_egress_audit_status, gno_changes, gno_diff, gno_impact, gno_trace_list, gno_trace_show, gno_list_tags, gno_list_metadata, gno_links, gno_backlinks, gno_similar, gno_graph, gno_graph_query, gno_graph_neighbors, gno_graph_path, gno_sessions_status
 - **Tools (write, opt-in)**: gno_egress_policy_set, gno_egress_audit_delete, gno_egress_audit_purge, gno_trace_label, gno_trace_export, gno_trace_delete, gno_trace_purge, gno_remember, gno_capture, gno_add_collection, gno_sync, gno_embed, gno_index, gno_remove_collection, gno_clear_collection_embeddings, gno_create_folder, gno_rename_note, gno_move_note, gno_duplicate_note, gno_sessions_import, gno_sessions_automation_run
+- **Tools (read, requires `--enable-write`)**: gno_request_status
 - **Tools (jobs, read)**: gno_job_status, gno_list_jobs
 - **Resources**: Access documents via `gno://collection/path`
 
@@ -304,8 +305,8 @@ Without this flag, the 38 read-only retrieval, verified-synthesis, memory
 recall, trace, graph, egress, metadata, status, and job-inspection tools are available.
 Enabling writes adds 21 mutation tools (including `gno_remember`,
 `gno_sessions_import`, and `gno_sessions_automation_run`) and the read-only
-`gno_request_status` lookup, for 59
-total. Those counts describe the default `full` profile; see
+`gno_request_status` lookup, for 60 total. Those counts describe the
+default `full` profile. See
 [Tool Profiles](#tool-profiles) for the slim `core` surface.
 
 ### Tool Profiles
