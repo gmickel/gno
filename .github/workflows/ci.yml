@@ -115,13 +115,6 @@ jobs:
         with:
           bun-version: 1.4.2
 
-      - name: Cache Bun packages
-        uses: actions/cache@v6
-        with:
-          path: ~/.bun/install/cache
-          key: bun-cache-${{ runner.os }}-${{ hashFiles('**/bun.lock') }}
-          restore-keys: bun-cache-${{ runner.os }}-
-
       - name: Cache package-smoke embedding model
         uses: actions/cache@v6
         with:
@@ -188,13 +181,6 @@ jobs:
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2
-
-      - name: Cache Bun packages
-        uses: actions/cache@v6
-        with:
-          path: ~/.bun/install/cache
-          key: bun-cache-Windows-${{ hashFiles('**/bun.lock') }}
-          restore-keys: bun-cache-Windows-
 
       # Match the release matrix's proven isolated temp root. runner.temp can
       # retain locks long enough to cascade EBUSY and path-shape failures.
