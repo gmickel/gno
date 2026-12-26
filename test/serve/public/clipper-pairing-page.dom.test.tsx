@@ -1,7 +1,6 @@
-import { cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { renderWithUser } from "../../helpers/dom";
+import { cleanup, screen, waitFor, renderWithUser } from "../../helpers/dom";
 
 const pairId = "a".repeat(64);
 const csrfToken = "b".repeat(64);

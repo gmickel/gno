@@ -174,6 +174,33 @@ test("model and explicit fingerprint scopes never fall back to unrelated legacy 
   }
 });
 
+test("legacy status counts shared chunks once across copies and matching models", async () => {
+  const { store } = await fixture();
+  const db = store.getRawDb();
+  db.run(
+    "UPDATE vector_partitions SET state = 'shadow', activated_epoch = NULL"
+  );
+  db.run(`
+    INSERT INTO content_vectors(mirror_hash, seq, model, embed_fingerprint, embedding, embedded_at)
+    VALUES ('shared', 0, 'one', 'fp', zeroblob(8), '2999-01-01'),
+           ('shared', 0, 'two', 'fp', zeroblob(8), '2999-01-01'),
+           ('shared', 1, 'one', 'fp', zeroblob(8), '2000-01-01')
+  `);
+
+  expect(await coverage(store, {})).toEqual({
+    total: 2,
+    backlog: 1,
+    collections: [
+      { name: "archive", total: 2, embedded: 1 },
+      { name: "notes", total: 2, embedded: 1 },
+    ],
+  });
+  expect(await store.getStatus({ configuredCollections: [] })).toMatchObject({
+    ok: true,
+    value: { totalChunks: 0, embeddingBacklog: 0, collections: [] },
+  });
+});
+
 test("unselected shadow preserves legacy fallback; verified selection uses exact owner coverage", async () => {
   const { store, variants } = await fixture();
   const db = store.getRawDb();

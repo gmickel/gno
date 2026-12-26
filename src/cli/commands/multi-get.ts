@@ -5,8 +5,6 @@
  * @module src/cli/commands/multi-get
  */
 
-import { minimatch } from "minimatch";
-
 import type { DocumentRow, StorePort, StoreResult } from "../../store/types";
 import type { ParsedRef } from "./ref-parser";
 
@@ -17,12 +15,13 @@ import {
   indexNamesMatch,
   isValidIndexName,
 } from "../../app/index-name";
+import { expandGlobs } from "../../core/multi-get-globs";
 import {
   projectRecordEvidenceMetadata,
   type RecordEvidenceMetadata,
 } from "../../core/record-metadata";
 import { supersedingUri } from "../../pipeline/result-context";
-import { isGlobPattern, parseRef, splitRefs } from "./ref-parser";
+import { parseRef, splitRefs } from "./ref-parser";
 import { initStore } from "./shared";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -104,50 +103,6 @@ function lookupDocument(
     default:
       return Promise.resolve({ ok: true as const, value: null });
   }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Glob Expansion
-// ─────────────────────────────────────────────────────────────────────────────
-
-interface ExpandResult {
-  expanded: string[];
-  invalidRefs: string[];
-}
-
-async function expandGlobs(
-  refs: string[],
-  store: StorePort
-): Promise<ExpandResult> {
-  const expanded: string[] = [];
-  const invalidRefs: string[] = [];
-
-  for (const ref of refs) {
-    if (!isGlobPattern(ref)) {
-      expanded.push(ref);
-      continue;
-    }
-
-    const slashIdx = ref.indexOf("/");
-    if (slashIdx === -1) {
-      invalidRefs.push(ref);
-      continue;
-    }
-
-    const collection = ref.slice(0, slashIdx);
-    const pattern = ref.slice(slashIdx + 1);
-    const listResult = await store.listDocuments(collection);
-
-    if (listResult.ok) {
-      for (const doc of listResult.value) {
-        if (doc.active && minimatch(doc.relPath, pattern)) {
-          expanded.push(`${collection}/${doc.relPath}`);
-        }
-      }
-    }
-  }
-
-  return { expanded, invalidRefs };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -295,7 +250,8 @@ export async function multiGet(
   try {
     const { expanded: expandedRefs, invalidRefs } = await expandGlobs(
       allRefs,
-      store
+      store,
+      "ignore"
     );
     const ctx: FetchContext = {
       store,
