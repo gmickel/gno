@@ -200,6 +200,10 @@ const enforceInTransaction = (
     state.retained_bytes - deletedBytes > policy.maxBytes ||
     afterSequence < ageCutoff
   ) {
+    const singleCountEviction =
+      state.retained_entries - deleted === policy.maxEntries + 1 &&
+      state.retained_bytes - deletedBytes <= policy.maxBytes &&
+      afterSequence >= ageCutoff;
     const rows = db
       .query<{ sequence: number; byte_size: number }, [number, number]>(
         `SELECT sequence, byte_size
@@ -208,7 +212,10 @@ const enforceInTransaction = (
          ORDER BY sequence ASC
          LIMIT ?`
       )
-      .all(afterSequence, RETENTION_DELETE_SCAN_BATCH_SIZE);
+      .all(
+        afterSequence,
+        singleCountEviction ? 1 : RETENTION_DELETE_SCAN_BATCH_SIZE
+      );
     if (rows.length === 0) break;
 
     for (const row of rows) {
