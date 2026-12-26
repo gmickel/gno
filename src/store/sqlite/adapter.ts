@@ -6364,7 +6364,11 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
       let visitedOverflow = false;
       let frontierOverflow = false;
       let depthOverflow = false;
-      for (let depth = 1; depth <= maxDepth + 1; depth += 1) {
+      for (
+        let depth = 1;
+        previous.length > 0 && depth <= maxDepth + 1;
+        depth += 1
+      ) {
         const rows = levelQuery(depth).all(
           JSON.stringify(previous.map((row) => [row.doc_id, row.path])),
           JSON.stringify([...visited]),
