@@ -156,11 +156,11 @@ export function summarizeRecurrence(
   const rrule = property("RRULE");
   const exdates = values("EXDATE").sort();
   const rdates = values("RDATE").sort();
-  let explicit = rdates;
-  if (rdates.length > 0 && exdates.length > 0) {
-    const exclusions = new Set(exdates);
-    explicit = rdates.filter((item) => !exclusions.has(item));
-  }
+  const exclusions =
+    rdates.length > 1 && exdates.length > 0 ? new Set(exdates) : undefined;
+  const explicit = rdates.filter((item) =>
+    exclusions ? !exclusions.has(item) : !exdates.includes(item)
+  );
   const startProperty = properties.find((item) => item.name === "DTSTART");
   const startTimezone = startProperty?.params?.get("TZID");
   const rawExdates = new Set(
