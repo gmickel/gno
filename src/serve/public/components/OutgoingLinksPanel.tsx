@@ -239,7 +239,8 @@ export function OutgoingLinksPanel({
       const {
         data,
         error: fetchError,
-        outcomeUnknown,
+        status,
+        errorCode,
       } = await apiFetch<LinksResponse>(url, { signal });
       if (signal.aborted) return;
 
@@ -256,9 +257,18 @@ export function OutgoingLinksPanel({
         return;
       }
 
-      // A mixed lookup can fail while wiki-only succeeds. Leave definitive
-      // rejections (including resident policy changes) for an explicit retry.
-      if (fetchError && !outcomeUnknown) return;
+      // A fresh wiki read can be admitted under the current policy or once a
+      // reader slot opens. Other client errors are definitive.
+      const transientAdmission =
+        (status === 409 && errorCode === "EGRESS_POLICY_CHANGED") ||
+        (status === 429 && errorCode === "RATE_LIMITED");
+      if (
+        status !== undefined &&
+        status >= 400 &&
+        status < 500 &&
+        !transientAdmission
+      )
+        return;
       const { data: wiki } = await apiFetch<LinksResponse>(`${url}?type=wiki`, {
         signal,
       });
