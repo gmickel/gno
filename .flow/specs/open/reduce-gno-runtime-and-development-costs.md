@@ -44,6 +44,11 @@ None.
 - advance-mocked-watcher-timers-deterministically
 - lighten-browse-tree-reads
 - narrow-collision-planning-reads
+- stop-sleeping-in-the-indexing-progress-test
+- reuse-docview-outgoing-links-within-one-load
+- trim-replay-source-lookups
+- speed-up-moderate-markdown-link-batches
+- load-quick-switcher-sections-by-uri
 
 ## Goal log
 
@@ -51,3 +56,4 @@ None.
 - 2026-12-26 — Measured a 14m21s median successful runtime CI path. Scoped three large-collection runtime experiments, suite sharding and a separate redundant-test change. Require counterexamples before implementation.
 - 2026-12-26 — Reproduced repeated fixture writes and browser startup overhead, compared runner setup times, and scoped two additional runtime experiments on link detection and directory changes.
 - 2026-12-26 — Identified avoidable wall-clock waits in simulated watcher tests. Challenged two narrower store reads with malformed metadata and retained validation as a requirement.
+- 2026-12-26 — Measured UI polling and four additional cost opportunities. Rejected removal of an embedding probe on dimension drift and parked the independent defect.
