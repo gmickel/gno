@@ -387,14 +387,16 @@ test("URI listings map only scoped rows and never truncate broad prefixes", asyn
     const db = new Database(client.dbPath);
     try {
       db.exec(`WITH RECURSIVE ids(i) AS (
-          SELECT 0 UNION ALL SELECT i + 1 FROM ids WHERE i < 4100
+          SELECT 0 UNION ALL SELECT i + 1 FROM ids WHERE i < 4101
         )
         INSERT INTO documents (collection, rel_path, source_hash, source_mime,
-          source_ext, source_size, source_mtime, docid, uri, typed_metadata)
+          source_ext, source_size, source_mtime, docid, uri, typed_metadata, active)
         SELECT 'work', i || '.md', 'hash', 'text/markdown', '.md', 1, '2026-01-01',
-          printf('#%08x', i), CASE WHEN i = 0 THEN 'gno://work/corrupt.md'
-          ELSE printf('gno://work/live/%04d.md', i) END,
-          CASE WHEN i = 0 THEN '[]' ELSE '{}' END FROM ids`);
+          printf('#%08x', i), CASE i
+            WHEN 0 THEN 'gno://work/corrupt.md'
+            WHEN 4101 THEN 'gno://work/live_more/inactive.md'
+            ELSE printf('gno://work/live/%04d.md', i) END,
+          CASE WHEN i IN (0, 4101) THEN '[]' ELSE '{}' END, i <> 4101 FROM ids`);
     } finally {
       db.close();
     }
@@ -405,10 +407,18 @@ test("URI listings map only scoped rows and never truncate broad prefixes", asyn
       await lsJson(scope, "--index", indexName, "--offset", "4096")
     ).toEqual(JSON.parse(JSON.stringify(sdk)));
     expect((await client.list({ scope: `${scope}0001` })).meta.total).toBe(1);
-    const result = await client
-      .list({ scope: "gno://work/corrupt" })
-      .catch((error: unknown) => error);
-    expect(result).toMatchObject({ code: "STORE" });
+    // Removing the slash includes the corrupt inactive sibling. A raw
+    // non-ASCII prefix still reads every row before applying startsWith.
+    for (const prefix of ["corrupt", "live_more/", "live", "é"]) {
+      const uri = `gno://work/${prefix}`;
+      const result = await client
+        .list({ scope: uri })
+        .catch((error: unknown) => error);
+      expect(result).toMatchObject({ code: "STORE" });
+      const listed = await cli("ls", uri, "--index", indexName, "--json");
+      expect(listed.code).toBe(2);
+      expect(listed.stderr).toContain("Invalid typed metadata");
+    }
   } finally {
     await client.close();
   }
