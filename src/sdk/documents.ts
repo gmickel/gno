@@ -4,8 +4,6 @@
  * @module src/sdk/documents
  */
 
-import { minimatch } from "minimatch";
-
 import type { GetResponse } from "../cli/commands/get";
 import type { LsResponse } from "../cli/commands/ls";
 import type {
@@ -23,8 +21,9 @@ import type {
 } from "./types";
 
 import { getDocumentCapabilities } from "../core/document-capabilities";
+import { expandGlobs } from "../core/multi-get-globs";
 import { projectRecordEvidenceMetadata } from "../core/record-metadata";
-import { isGlobPattern, parseRef, splitRefs } from "../core/ref-parser";
+import { parseRef, splitRefs } from "../core/ref-parser";
 import {
   attachRetrievalTraceMetadata,
   evidenceFromExactDocument,
@@ -242,43 +241,6 @@ function truncateContent(
   return { content: accumulated.trimEnd(), truncated: false };
 }
 
-async function expandGlobs(
-  refs: string[],
-  store: StorePort
-): Promise<{ expanded: string[]; invalidRefs: string[] }> {
-  const expanded: string[] = [];
-  const invalidRefs: string[] = [];
-
-  for (const ref of refs) {
-    if (!isGlobPattern(ref)) {
-      expanded.push(ref);
-      continue;
-    }
-
-    const slashIdx = ref.indexOf("/");
-    if (slashIdx === -1) {
-      invalidRefs.push(ref);
-      continue;
-    }
-
-    const collection = ref.slice(0, slashIdx);
-    const pattern = ref.slice(slashIdx + 1);
-    const listResult = await store.listDocuments(collection);
-    if (!listResult.ok) {
-      invalidRefs.push(ref);
-      continue;
-    }
-
-    for (const doc of listResult.value) {
-      if (doc.active && minimatch(doc.relPath, pattern)) {
-        expanded.push(`${collection}/${doc.relPath}`);
-      }
-    }
-  }
-
-  return { expanded, invalidRefs };
-}
-
 export async function multiGetDocuments(
   store: StorePort,
   config: Config,
@@ -287,7 +249,11 @@ export async function multiGetDocuments(
 ): Promise<MultiGetResponse> {
   const maxBytes = options.maxBytes ?? 10_240;
   const allRefs = splitRefs(refs);
-  const { expanded, invalidRefs } = await expandGlobs(allRefs, store);
+  const { expanded, invalidRefs } = await expandGlobs(
+    allRefs,
+    store,
+    "invalid_ref"
+  );
 
   const documents: MultiGetDocument[] = [];
   const skipped: SkippedDoc[] = invalidRefs.map((ref) => ({

@@ -2024,6 +2024,12 @@ export interface StorePort {
     max: number
   ): Promise<StoreResult<string[]>>;
 
+  /** Active logical paths in document ID order, optionally below a directory. */
+  listActiveDocumentPaths(
+    collection: string,
+    directory?: string
+  ): Promise<StoreResult<string[]>>;
+
   /**
    * Fetch documents by mirror hashes in batch.
    * Useful for retrieval pipelines to avoid full document scans.
