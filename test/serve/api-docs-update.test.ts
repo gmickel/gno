@@ -67,10 +67,12 @@ function createMockStore(
         })),
       });
     },
-    listDocuments(collection: string) {
+    listCollisionRelPaths(collection: string) {
       return Promise.resolve({
         ok: true as const,
-        value: docs.filter((doc) => doc.collection === collection),
+        value: docs
+          .filter((doc) => doc.collection === collection)
+          .map((doc) => doc.relPath),
       });
     },
   };

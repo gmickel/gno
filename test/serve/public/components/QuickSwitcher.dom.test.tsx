@@ -1,8 +1,13 @@
-import { act, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { RECENT_DOCS_STORAGE_KEY } from "../../../../src/serve/public/lib/navigation-state";
-import { apiError, apiOk, renderWithUser } from "../../../helpers/dom";
+import {
+  act,
+  screen,
+  apiError,
+  apiOk,
+  renderWithUser,
+} from "../../../helpers/dom";
 
 type ApiResult = { data: unknown; error: string | null };
 const apiFetch = mock((..._args: unknown[]): Promise<ApiResult> => apiOk({}));

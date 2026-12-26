@@ -1,10 +1,10 @@
-import { screen } from "@testing-library/react";
+import "../../../helpers/happy-dom";
 import { describe, expect, mock, test } from "bun:test";
 
 import type { AskVerification } from "../../../../src/serve/public/components/AskVerificationPanel";
 
 import { AskVerificationPanel } from "../../../../src/serve/public/components/AskVerificationPanel";
-import { renderWithUser } from "../../../helpers/dom";
+import { screen, renderWithUser } from "../../../helpers/dom";
 
 const verification = {
   claims: {
