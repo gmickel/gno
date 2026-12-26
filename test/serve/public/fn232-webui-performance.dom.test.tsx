@@ -1,4 +1,4 @@
-import { cleanup, render, waitFor } from "@testing-library/react";
+import "../../helpers/happy-dom";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
 import type { BrowseTreeNode } from "../../../src/serve/browse-tree";
@@ -10,6 +10,7 @@ import {
 } from "../../../src/serve/public/components/ai-elements/code-block";
 import { BrowseTreeSidebar } from "../../../src/serve/public/components/BrowseTreeSidebar";
 import { parseMetadataFilter } from "../../../src/serve/public/lib/metadata-filter";
+import { cleanup, render, waitFor } from "../../helpers/dom";
 
 afterEach(() => {
   cleanup();

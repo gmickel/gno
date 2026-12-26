@@ -17,14 +17,15 @@ import type { CollectionSyncResult } from "../../src/ingestion";
 import type { SqliteAdapter } from "../../src/store/sqlite/adapter";
 
 import { defaultSyncService } from "../../src/ingestion";
-import { CollectionWatchService } from "../../src/serve/watch-service";
 import {
   applyCollectionUpdate,
   clearLifecycleTombstones,
   type WatchLifecycleHost,
 } from "../../src/serve/watch-service-lifecycle";
-import { safeRm } from "../helpers/cleanup";
+import { useWatchClock } from "./helpers/watch-clock";
 import { portableWatchOptions } from "./helpers/watch-portable-fixtures";
+
+const clock = useWatchClock();
 
 function createCollection(
   name: string,
@@ -92,14 +93,14 @@ describe("ownership guard", () => {
     try {
       await writeFile(join(root, "note.md"), "x");
       defaultSyncService.syncPaths = (async () => {
-        await gate;
+        await clock.gate(gate);
         return createSyncResult({
           filesErrored: 1,
           files: [{ relPath: "note.md", status: "error", errorCode: "FAIL" }],
         });
       }) as typeof defaultSyncService.syncPaths;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         ...portableWatchOptions(),
         collections: [createCollection("notes", root)],
         eventBus: null,
@@ -117,17 +118,17 @@ describe("ownership guard", () => {
         }) as never,
       });
       service.start();
-      await Bun.sleep(40);
+      await clock.advance(40);
       watcherCallback?.("change", "note.md");
-      await Bun.sleep(150);
+      await clock.advance(150);
       service.updateCollections([]);
       finish?.();
-      await Bun.sleep(800);
+      await clock.advance(800);
       expect(service.getState().queuedCollections).toEqual([]);
       expect(service.getState().expectedCollections).toEqual([]);
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -209,6 +210,7 @@ describe("no readiness polling", () => {
     let buildCalls = 0;
     const seen: string[][] = [];
     const setTimeoutCalls: number[] = [];
+    clock.useFakeTimers();
     const realSetTimeout = globalThis.setTimeout;
     try {
       await writeFile(join(root, "doc.md"), "final");
@@ -231,7 +233,7 @@ describe("no readiness polling", () => {
         return realSetTimeout(handler, delay, ...args);
       }) as typeof setTimeout;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         ...portableWatchOptions(),
         collections: [createCollection("notes", root)],
         eventBus: null,
@@ -247,7 +249,7 @@ describe("no readiness polling", () => {
         maxFlushDelayMs: 200,
         buildSnapshot: async () => {
           buildCalls += 1;
-          await initGate;
+          await clock.gate(initGate);
           return {
             status: "fallback",
             reason: "scan_failed",
@@ -266,17 +268,17 @@ describe("no readiness polling", () => {
       });
       service.start();
       watcherCallback?.("rename", "doc.md.tmp");
-      await Bun.sleep(120);
+      await clock.advance(120);
       expect(setTimeoutCalls.filter((d) => d === 10).length).toBe(0);
       expect(seen.length).toBe(0);
       resolveInit?.();
-      await Bun.sleep(500);
+      await clock.advance(500);
       expect(buildCalls).toBe(1);
       expect(seen.some((batch) => batch.includes("doc.md"))).toBe(true);
       await service.dispose();
     } finally {
       globalThis.setTimeout = realSetTimeout;
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -296,7 +298,7 @@ describe("no readiness polling", () => {
         });
       }) as typeof defaultSyncService.syncPaths;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         ...portableWatchOptions(),
         collections: [createCollection("notes", root)],
         eventBus: null,
@@ -327,11 +329,11 @@ describe("no readiness polling", () => {
       });
       service.start();
       watcherCallback?.("change", null);
-      await Bun.sleep(600);
+      await clock.advance(600);
       expect(seen.some((batch) => batch.includes("final.md"))).toBe(true);
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 });

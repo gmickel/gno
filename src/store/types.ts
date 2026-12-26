@@ -2024,6 +2024,12 @@ export interface StorePort {
     max: number
   ): Promise<StoreResult<string[]>>;
 
+  /** Active logical paths in document ID order, optionally below a directory. */
+  listActiveDocumentPaths(
+    collection: string,
+    directory?: string
+  ): Promise<StoreResult<string[]>>;
+
   /**
    * Fetch documents by mirror hashes in batch.
    * Useful for retrieval pipelines to avoid full document scans.
@@ -2050,6 +2056,9 @@ export interface StorePort {
       eligibility?: DocumentEligibilityOptions;
     }
   ): Promise<StoreResult<DocumentRow[]>>;
+
+  /** Match the stored URI literally, in the same order as listDocuments(). */
+  listDocumentsByUriPrefix(prefix: string): Promise<StoreResult<DocumentRow[]>>;
 
   /**
    * List documents with pagination support.
@@ -2244,13 +2253,18 @@ export interface StorePort {
     mirrorHash: string
   ): Promise<StoreResult<string>>;
 
-  /** Atomically replace a layout, refresh FTS and mark its actual policy. */
+  /**
+   * Atomically replace a layout, refresh FTS and mark its actual policy.
+   * Only ordinary ingestion may pass the just-upserted document ID to skip
+   * verified clean siblings. Repairs and rechunking refresh every owner.
+   */
   applyChunkLayout?(
     mirrorHash: string,
     chunks: ChunkInput[],
     policy: ChunkingPolicyToken,
     sourcePath: string,
-    languageHint?: string
+    languageHint?: string,
+    processedDocumentId?: number
   ): Promise<StoreResult<void>>;
 
   /**

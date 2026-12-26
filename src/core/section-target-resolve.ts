@@ -89,28 +89,6 @@ const quoteMatchesAt = (
   return hits;
 };
 
-const innermostRecordAt = (
-  records: readonly QuotedSectionRecord[],
-  offset: number,
-  content: string,
-  starts: readonly number[]
-): QuotedSectionRecord | null => {
-  let best: QuotedSectionRecord | null = null;
-  for (const record of records) {
-    const span = sectionSpan(content, record, starts);
-    if (offset < span.start || offset >= span.end) continue;
-    if (
-      !best ||
-      record.titleStartOffset > best.titleStartOffset ||
-      (record.titleStartOffset === best.titleStartOffset &&
-        record.section.level > best.section.level)
-    ) {
-      best = record;
-    }
-  }
-  return best;
-};
-
 const sectionContainsExact = (
   content: string,
   record: SectionRecord,
@@ -125,12 +103,23 @@ const sectionContainsExact = (
 const findQuoteMatches = (
   content: string,
   records: readonly QuotedSectionRecord[],
-  quote: SectionTargetV1["quote"]
+  quote: SectionTargetV1["quote"],
+  starts: readonly number[]
 ): QuotedSectionRecord[] => {
-  const starts = lineStartOffsets(content);
   const matched = new Map<string, QuotedSectionRecord>();
+  // Hits and titles advance in source order. Section spans nest, so the
+  // last active title owns the hit, even on a child's leading Markdown markers.
+  const active: { record: QuotedSectionRecord; end: number }[] = [];
+  let next = 0;
   for (const offset of quoteMatchesAt(content, quote)) {
-    const owner = innermostRecordAt(records, offset, content, starts);
+    while ((active.at(-1)?.end ?? Infinity) <= offset) active.pop();
+    for (; next < records.length; next += 1) {
+      const record = records[next];
+      if (!record || record.titleStartOffset > offset) break;
+      const { end } = sectionSpan(content, record, starts);
+      if (offset < end) active.push({ record, end });
+    }
+    const owner = active.at(-1)?.record;
     if (owner) matched.set(owner.section.anchor, owner);
   }
   // Also accept exact structural quote equality for the record itself.
@@ -239,7 +228,12 @@ export async function resolveSectionTarget(
 
   // Quote matches are computed once; non-unique quotes fail closed as ambiguous.
   const starts = lineStartOffsets(input.content);
-  const quoteMatches = findQuoteMatches(input.content, records, target.quote);
+  const quoteMatches = findQuoteMatches(
+    input.content,
+    records,
+    target.quote,
+    starts
+  );
   if (quoteMatches.length > 1) {
     return {
       status: "ambiguous",

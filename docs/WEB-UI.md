@@ -423,6 +423,10 @@ Press **Cmd/Ctrl+K** to open the global command palette. It uses the fast BM25 p
 - jump directly to named sections in the current note
 - create from note presets without opening a separate picker first
 
+Quick Switcher loads headings by the open note's URI, so notes that share a
+document ID keep their own headings. If the headings are unavailable, the
+switcher omits the Sections group.
+
 Press **?** to see both keyboard shortcuts and example command-palette phrases.
 
 ### Wiki-Link Autocomplete

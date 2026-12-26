@@ -492,6 +492,41 @@ describe("gno audit CLI", () => {
     }
   });
 
+  test("uses links changed by another writer even when restored before the closing fingerprint", async () => {
+    const scope = { category: "links", paths: ["a.md"] };
+    const clean = await audit(scope);
+    if (!clean.success) throw new Error(clean.error);
+    expect(clean.exitCode).toBe(0);
+
+    const writer = new Database(getIndexDbPath());
+    try {
+      const update = writer.query("UPDATE doc_links SET target_ref_norm = ?");
+      const changed = await audit({
+        ...scope,
+        onProgress({ phase, completed }) {
+          if (phase === "snapshot" && completed > 0) {
+            update.run("missing");
+          }
+          if (phase === "rules" && completed === 0) {
+            update.run("b");
+          }
+        },
+      });
+      if (!changed.success) throw new Error(changed.error);
+      expect(changed.report.fingerprints).toEqual(clean.report.fingerprints);
+      expect(changed.report.status).toBe("complete");
+      expect(changed.exitCode).toBe(4);
+      expect(changed.report.findings).toContainEqual(
+        expect.objectContaining({
+          ruleId: "links.local-targets",
+          subject: "gno://notes/a.md",
+        })
+      );
+    } finally {
+      writer.close();
+    }
+  });
+
   test("detects graph drift without document revision changes", async () => {
     const database = new Database(getIndexDbPath());
     const revisionsBefore = database

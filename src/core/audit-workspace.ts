@@ -1,10 +1,11 @@
 /** Real read-only workspace snapshot adapter shared by CLI and MCP. */
 
+import type { Database } from "bun:sqlite";
+
 // node:path has no Bun equivalent.
 import { join } from "node:path";
 
 import type { Collection, Config } from "../config/types";
-import type { SqliteAdapter } from "../store/sqlite/adapter";
 import type { DocumentRow } from "../store/types";
 import type {
   AuditCategory,
@@ -19,6 +20,7 @@ import type {
 } from "./audit-freshness";
 import type { AuditProvenanceDocument } from "./audit-provenance";
 
+import { SqliteAdapter } from "../store/sqlite/adapter";
 import {
   captureAuditLinkSnapshot,
   type AuditLinkSnapshot,
@@ -428,9 +430,36 @@ const loadAuditContents = async (
   return loaded.value;
 };
 
+interface OpeningGraph {
+  db: Database;
+  version?: number;
+  graph?: AuditLinkSnapshot;
+}
+
+// data_version only detects commits from other connections. Never use it
+// to infer that a caller-supplied store (including its TEMP schema) is stable.
+const dataVersion = (db: Database): number | undefined => {
+  try {
+    if (
+      db.inTransaction ||
+      db.query<{ query_only: number }, []>("PRAGMA query_only").get()
+        ?.query_only !== 1
+    ) {
+      return;
+    }
+    const version =
+      db.query<{ data_version: number }, []>("PRAGMA main.data_version").get()
+        ?.data_version ?? 0;
+    return version > 0 && Number.isSafeInteger(version) ? version : undefined;
+  } catch {
+    return;
+  }
+};
+
 const loadWorkspaceSnapshot = async (
   options: WorkspaceAuditOptions,
-  filters: { collections: string[]; paths: string[]; tags: string[] }
+  filters: { collections: string[]; paths: string[]; tags: string[] },
+  opening?: OpeningGraph
 ): Promise<WorkspaceSnapshot> => {
   const selected = await selectDocuments(options.store, filters);
   const roots = collectionPathMap(options.collections);
@@ -462,10 +491,17 @@ const loadWorkspaceSnapshot = async (
   // Capture the bounded graph before narrowing link scope so incoming edges
   // from outside a filter still prevent false orphans. Source-only audits do
   // not touch the unrelated graph.
-  const rawLinks =
-    options.categories.includes("links") && selected.documents.length > 0
-      ? captureAuditLinkSnapshot(options.store.getRawDb())
-      : emptyLinkSnapshot();
+  let rawLinks = emptyLinkSnapshot();
+  if (options.categories.includes("links") && selected.documents.length > 0) {
+    const db = options.store.getRawDb();
+    rawLinks =
+      opening?.db === db &&
+      opening.graph &&
+      opening.version !== undefined &&
+      opening.version === dataVersion(db)
+        ? opening.graph
+        : captureAuditLinkSnapshot(db);
+  }
   const selectedIds = new Set(selected.documents.map(({ id }) => id));
   const links = filterLinkSnapshot(
     rawLinks,
@@ -497,7 +533,8 @@ const loadWorkspaceSnapshot = async (
 
 const captureWorkspaceFingerprints = async (
   options: WorkspaceAuditOptions,
-  filters: { collections: string[]; paths: string[]; tags: string[] }
+  filters: { collections: string[]; paths: string[]; tags: string[] },
+  opening?: OpeningGraph
 ): Promise<AuditFingerprints> => {
   options.signal?.throwIfAborted();
   const selected = await selectDocuments(options.store, filters);
@@ -557,10 +594,13 @@ const captureWorkspaceFingerprints = async (
   // Link audits fingerprint the same unscoped bounded graph capture the rules
   // use, so concurrent doc_links / resolution changes retry or report
   // changed_during_audit even when document revision fields are unchanged.
-  const linkGraph =
-    options.categories.includes("links") && selected.documents.length > 0
-      ? captureAuditLinkSnapshot(options.store.getRawDb())
-      : null;
+  let linkGraph: AuditLinkSnapshot | null = null;
+  if (options.categories.includes("links") && selected.documents.length > 0) {
+    const db = options.store.getRawDb();
+    if (opening?.db === db) opening.version = dataVersion(db);
+    linkGraph = captureAuditLinkSnapshot(db);
+    if (opening?.version !== undefined) opening.graph = linkGraph;
+  }
   // `audit` is covered only where present on an audited collection, the only
   // place it changes the run, so other fingerprints stay unchanged.
   const audited = new Set(auditedCollectionNames(options, filters));
@@ -609,8 +649,35 @@ const captureWorkspaceFingerprints = async (
   };
 };
 
-export const runWorkspaceAudit = async (
+export const runWorkspaceAudit = (
   options: WorkspaceAuditOptions
+): Promise<AuditRunResult> => runWithStore(options);
+
+/** Only this CLI path owns the entire lifetime of a query-only connection. */
+export const runCliWorkspaceAudit = async (
+  dbPath: string,
+  options: Omit<WorkspaceAuditOptions, "store">
+): Promise<AuditRunResult | { ok: false; exit: "runtime"; error: string }> => {
+  const store = new SqliteAdapter();
+  const opened = store.openReadOnly(dbPath);
+  if (!opened.ok) {
+    return { ok: false, exit: "runtime", error: opened.error.message };
+  }
+  try {
+    const linksOnly =
+      options.categories.length === 1 && options.categories[0] === "links";
+    return await runWithStore(
+      { ...options, store },
+      linksOnly ? store.getRawDb() : undefined
+    );
+  } finally {
+    await store.close();
+  }
+};
+
+const runWithStore = async (
+  options: WorkspaceAuditOptions,
+  privateDb?: Database
 ): Promise<AuditRunResult> => {
   const rawPaths = options.pathFilters ?? [];
   const normalizedPathInputs = rawPaths.map((path) =>
@@ -654,11 +721,12 @@ export const runWorkspaceAudit = async (
     indexName: options.indexName,
   };
   await options.onProgress?.({ phase: "snapshot", completed: 0, total: 1 });
+  let opening: OpeningGraph | undefined;
   const snapshots = new Map<number, Promise<WorkspaceSnapshot>>();
   const snapshotFor = (attempt: number): Promise<WorkspaceSnapshot> => {
     const existing = snapshots.get(attempt);
     if (existing) return existing;
-    const pending = loadWorkspaceSnapshot(options, filters);
+    const pending = loadWorkspaceSnapshot(options, filters, opening);
     snapshots.set(attempt, pending);
     return pending;
   };
@@ -678,7 +746,12 @@ export const runWorkspaceAudit = async (
       offline: true,
       llmDisabled: true,
     },
-    captureFingerprints: () => captureWorkspaceFingerprints(options, filters),
+    captureFingerprints: () => {
+      // runAudit brackets each attempt with two fresh fingerprints. Only
+      // retain the opening graph for the rules between them.
+      opening = privateDb && !opening ? { db: privateDb } : undefined;
+      return captureWorkspaceFingerprints(options, filters, opening);
+    },
     signal: options.signal,
     maxFindings: options.maxFindings,
     rules: [

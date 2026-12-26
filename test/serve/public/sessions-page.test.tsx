@@ -1,7 +1,12 @@
-import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { apiOk, renderWithUser } from "../../helpers/dom";
+import {
+  screen,
+  waitFor,
+  within,
+  apiOk,
+  renderWithUser,
+} from "../../helpers/dom";
 
 interface SessionsApiResult {
   data: unknown;
@@ -247,7 +252,6 @@ describe("sessions page", () => {
       });
     sessionsApi.mockImplementation(async (...args: unknown[]) => {
       const endpoint = String(args[0]);
-      const method = (args[1] as RequestInit | undefined)?.method ?? "GET";
       if (endpoint === "/api/sessions/status") return statusResult();
       if (endpoint.endsWith("/preview")) {
         return ok({
@@ -260,8 +264,6 @@ describe("sessions page", () => {
         });
       }
       if (endpoint.endsWith("/enable")) return failWith("Cadence is invalid");
-      if (method === "PUT" || method === "DELETE") return ok({});
-      if (endpoint.endsWith("/disable")) return ok({});
       return ok({});
     });
 
@@ -312,12 +314,17 @@ describe("sessions page", () => {
     );
   });
 
-  test("a failed status poll keeps the panel and polling alive", async () => {
+  test("polls a running profile and recovers from a failed status request", async () => {
     const running = structuredClone(status);
     running.automation.profiles[0]!.state = "running";
     statusResult = () => ok(running);
     await renderPage();
     await screen.findByText("running");
+    const statusCalls = () =>
+      sessionsApi.mock.calls.filter(
+        (args) => args[0] === "/api/sessions/status"
+      ).length;
+    const before = statusCalls();
     statusResult = () =>
       Promise.resolve({
         data: null,
@@ -326,6 +333,7 @@ describe("sessions page", () => {
         status: 503,
       });
     await screen.findByText("Server unavailable", undefined, { timeout: 3500 });
+    expect(statusCalls()).toBeGreaterThan(before);
     expect(screen.getByText("running")).toBeTruthy();
     statusResult = () => ok(status);
     await screen.findByText("idle", undefined, { timeout: 3500 });
@@ -391,22 +399,6 @@ describe("sessions page", () => {
     expect(line.textContent).not.toContain("recovery action");
   });
 
-  test("status is polled while a profile is running", async () => {
-    const running = structuredClone(status);
-    running.automation.profiles[0]!.state = "running";
-    statusResult = () => ok(running);
-    await renderPage();
-    await screen.findByText("running");
-    const calls = () =>
-      sessionsApi.mock.calls.filter(
-        (args) => args[0] === "/api/sessions/status"
-      ).length;
-    const before = calls();
-    await waitFor(() => expect(calls()).toBeGreaterThan(before), {
-      timeout: 3500,
-    });
-  });
-
   test("preview shows a partial receipt with redaction and destination policy", async () => {
     const { user } = await renderPage();
     await user.click(
@@ -424,6 +416,8 @@ describe("sessions page", () => {
     const receipt = await screen.findByRole("region", {
       name: "Import preview",
     });
+    expect(receipt.getAttribute("tabindex")).toBe("-1");
+    await waitFor(() => expect(document.activeElement).toBe(receipt));
     const badge = within(receipt).getByRole("status");
     expect(badge.getAttribute("data-status")).toBe("partial");
     expect(badge.textContent).toContain("Partial");
@@ -664,19 +658,5 @@ describe("sessions page", () => {
     });
     expect(results.getAttribute("tabindex")).toBe("-1");
     await waitFor(() => expect(document.activeElement).toBe(results));
-  });
-
-  test("preview moves focus to the receipt region", async () => {
-    const { user } = await renderPage();
-    await user.click(
-      await screen.findByRole("button", {
-        name: "Preview import of codex-main (dry run)",
-      })
-    );
-    const receipt = await screen.findByRole("region", {
-      name: "Import preview",
-    });
-    expect(receipt.getAttribute("tabindex")).toBe("-1");
-    await waitFor(() => expect(document.activeElement).toBe(receipt));
   });
 });

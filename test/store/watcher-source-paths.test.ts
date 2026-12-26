@@ -8,6 +8,7 @@ import {
   describe,
   expect,
   setDefaultTimeout,
+  spyOn,
   test,
 } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
@@ -358,6 +359,83 @@ describe("listActiveDescendantSourcePaths", () => {
       "dir1/export.jsonl",
       "dir1/sub/plain.md",
     ]);
+  });
+
+  test("merges physical and record paths before applying the distinct limit", async () => {
+    const dir = "work/😀_%";
+    const container = `${dir}/b.jsonl`;
+    for (const input of [
+      doc({ relPath: container }),
+      doc({ relPath: `${dir}/c.md`, recordSourcePath: "" }),
+      doc({ relPath: "virtual/1", recordSourcePath: container }),
+      doc({ relPath: "virtual/2", recordSourcePath: container }),
+      doc({ relPath: "virtual/3", recordSourcePath: `${dir}/a.jsonl` }),
+      doc({ relPath: `${dir}/virtual`, recordSourcePath: "outside/file" }),
+      doc({ relPath: "work/😀xy/d.md" }),
+      doc({ relPath: "Work/😀_%/d.md" }),
+      doc({ relPath: "virtual/4", recordSourcePath: `${dir}0/d.jsonl` }),
+      doc({
+        collection: "other",
+        relPath: "foreign",
+        recordSourcePath: `${dir}/d.jsonl`,
+      }),
+    ]) {
+      expect((await adapter.upsertDocument(input)).ok).toBe(true);
+    }
+    expect(await expectDescendants("notes", `./${dir}/`, 3)).toEqual([
+      `${dir}/a.jsonl`,
+      container,
+      `${dir}/c.md`,
+    ]);
+    expect(
+      await adapter.listActiveDescendantSourcePaths("notes", dir, 2)
+    ).toMatchObject({
+      ok: false,
+      error: { code: "OVERFLOW" },
+    });
+  });
+
+  test("uses path ranges for sparse folders and skips dense inactive record history", async () => {
+    const db = adapter.getRawDb();
+    await adapter.upsertDocument(doc({ relPath: "live/plain.md" }));
+    await adapter.upsertDocument(
+      doc({ relPath: "virtual/active", recordSourcePath: "live/z.jsonl" })
+    );
+    const lookupPlan = async () => {
+      const queries = spyOn(db, "query");
+      let sql: string;
+      try {
+        expect(await expectDescendants("notes", "live", 2)).toEqual([
+          "live/plain.md",
+          "live/z.jsonl",
+        ]);
+        sql = queries.mock.calls.at(-1)![0];
+      } finally {
+        queries.mockRestore();
+      }
+      return db
+        .query<{ detail: string }, []>(`EXPLAIN QUERY PLAN ${sql}`)
+        .all()
+        .map((row) => row.detail)
+        .join("\n");
+    };
+    const sparse = await lookupPlan();
+    expect(sparse).toContain("rel_path>? AND rel_path<?");
+    expect(sparse).toContain("record_source_path>? AND record_source_path<?");
+    // The record index retains all logical rows after a container is removed.
+    db.exec(`
+      WITH RECURSIVE history(n) AS (
+        VALUES(1) UNION ALL SELECT n + 1 FROM history WHERE n < 1024
+      )
+      INSERT INTO documents (collection, rel_path, source_hash, source_mime, source_ext,
+        source_size, source_mtime, docid, uri, active, record_source_path)
+      SELECT 'notes', 'virtual/' || n, 'hash', 'application/jsonl', '.jsonl',
+        1, '2024-01-01', 'old', 'gno://notes/virtual/' || n, 0, 'live/old.jsonl'
+      FROM history
+    `);
+    const dense = await lookupPlan();
+    expect(dense).toContain("idx_documents_collection_mtime");
+    expect(dense).not.toContain("idx_documents_record_source_path");
   });
 
   test("rejects the collection root and escaping paths; empty ok is not failure", async () => {
