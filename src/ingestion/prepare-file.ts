@@ -47,6 +47,7 @@ export interface PreviousRevision {
 }
 
 export interface PrepareFileRequest {
+  convertOnly?: false;
   input: ConvertInput;
   /** Extension used for path-based content-type inference. */
   metadataExt: string;
@@ -62,6 +63,11 @@ export interface PrepareFileRequest {
   markdownSource: boolean;
   previous: PreviousRevision | null;
 }
+
+/** Standalone conversion has no previous revision or indexing parameters. */
+export type FileRequest =
+  | PrepareFileRequest
+  | { convertOnly: true; input: ConvertInput; previous?: never };
 
 export interface PreparedFile {
   artifact: ConversionArtifact;
@@ -84,6 +90,11 @@ export interface PrepareFailure {
 export type PrepareOutcome =
   | { ok: true; value: PreparedFile }
   | { ok: false; error: PrepareFailure };
+
+/** Both kinds of job return at least the converted artifact. */
+export type FileOutcome =
+  | PrepareOutcome
+  | { ok: true; value: { artifact: ConversionArtifact } };
 
 /** Named steps, in order; reported as progress and in overrun messages. */
 export const PREPARE_PHASES = [
@@ -166,11 +177,19 @@ const toLinkInputs = (
   return linkInputs;
 };
 
-/** Prepare one file for persistence; see the module comment. */
-export async function prepareFile(
+/** Indexing needs the full preparation. Standalone conversion stops at the mirror. */
+export function prepareFile(
   request: PrepareFileRequest,
   hooks: PrepareHooks
-): Promise<PrepareOutcome> {
+): Promise<PrepareOutcome>;
+export function prepareFile(
+  request: FileRequest,
+  hooks: PrepareHooks
+): Promise<FileOutcome>;
+export async function prepareFile(
+  request: FileRequest,
+  hooks: PrepareHooks
+): Promise<FileOutcome> {
   const { input, previous } = request;
   const relPath = input.relativePath;
   const step = (phase: PreparePhase): PrepareFailure | null =>
@@ -210,11 +229,13 @@ export async function prepareFile(
     };
   }
   const artifact = converted.value;
-  const markdown = artifact.markdown;
   const stopAfterConversion = step("conversion");
   if (stopAfterConversion) return { ok: false, error: stopAfterConversion };
 
+  if (request.convertOnly) return { ok: true, value: { artifact } };
+
   hooks.onPhase("metadata extraction");
+  const markdown = artifact.markdown;
   const frontmatter = parseFrontmatterDetails(markdown);
   const metadata = extractDocumentMetadata(
     markdown,
