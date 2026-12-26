@@ -12,8 +12,7 @@ import type { SqliteAdapter } from "../../src/store/sqlite/adapter";
 import type { DocumentRow } from "../../src/store/types";
 
 import { defaultSyncService } from "../../src/ingestion";
-import { CollectionWatchService } from "../../src/serve/watch-service";
-import { safeRm } from "../helpers/cleanup";
+import { useWatchClock } from "./helpers/watch-clock";
 import {
   coll,
   createSyncResult,
@@ -21,6 +20,8 @@ import {
   installWatchServiceSyncReset,
   stubStore,
 } from "./helpers/watch-service-round6-fixtures";
+
+const clock = useWatchClock();
 
 installWatchServiceSyncReset();
 
@@ -77,7 +78,7 @@ describe("syncCollection inventory / inactivation errors", () => {
       ).toBe(true);
       expect(result.filesErrored).toBeGreaterThanOrEqual(1);
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -162,7 +163,7 @@ describe("syncCollection inventory / inactivation errors", () => {
       ).toBe(true);
       expect(result.files?.some((f) => f.relPath === "gone.md")).toBe(true);
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -196,7 +197,7 @@ describe("syncCollection inventory / inactivation errors", () => {
       defaultSyncService.syncPaths = (async () =>
         createSyncResult()) as typeof defaultSyncService.syncPaths;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         collections: [coll("notes", root)],
         eventBus: null,
         scheduler: null,
@@ -209,14 +210,14 @@ describe("syncCollection inventory / inactivation errors", () => {
         }),
       });
       service.start();
-      await Bun.sleep(120);
+      await clock.advance(120);
       cb?.("change", null);
-      await Bun.sleep(1_800);
+      await clock.advance(1_800);
       expect(collectionCalls).toBeGreaterThanOrEqual(2);
       expect(service.getState().queuedCollections).toEqual([]);
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -270,7 +271,7 @@ describe("syncCollection inventory / inactivation errors", () => {
         });
       }) as typeof defaultSyncService.syncCollection;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         collections: [coll("notes", root)],
         eventBus: null,
         scheduler: null,
@@ -283,16 +284,16 @@ describe("syncCollection inventory / inactivation errors", () => {
         }),
       });
       service.start();
-      await Bun.sleep(120);
+      await clock.advance(120);
       cb?.("change", null);
-      await Bun.sleep(1_800);
+      await clock.advance(1_800);
       // Retried as the path itself or inside the reconcile that the zero
       // snapshot ceiling forces for any dirty work; either way it drains.
       expect(retried.includes("gone.md") || collectionCalls >= 2).toBe(true);
       expect(service.getState().queuedCollections).toEqual([]);
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 });

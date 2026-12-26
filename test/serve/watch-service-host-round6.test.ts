@@ -8,9 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { defaultSyncService } from "../../src/ingestion";
-import { CollectionWatchService } from "../../src/serve/watch-service";
 import { computeTargetedRetry } from "../../src/serve/watch-service-flush-helpers";
-import { safeRm } from "../helpers/cleanup";
+import { useWatchClock } from "./helpers/watch-clock";
 import { portableWatchOptions } from "./helpers/watch-portable-fixtures";
 import {
   coll,
@@ -23,6 +22,8 @@ import {
 } from "./helpers/watch-service-round6-fixtures";
 import { mockSpecialWatcherFile } from "./helpers/watch-special-fixture";
 
+const clock = useWatchClock();
+
 installWatchServiceSyncReset();
 
 describe("exact special path (lstat kind)", () => {
@@ -34,7 +35,7 @@ describe("exact special path (lstat kind)", () => {
     let restoreSpecial: (() => void) | undefined;
     try {
       await writeFile(join(root, "special.md"), "was-file");
-      const serviceBoot = new CollectionWatchService({
+      const serviceBoot = clock.create({
         ...portableWatchOptions(),
         collections: [coll("notes", root)],
         eventBus: null,
@@ -45,7 +46,7 @@ describe("exact special path (lstat kind)", () => {
         watchFactory: fakeWatch(() => undefined),
       });
       serviceBoot.start();
-      await Bun.sleep(180);
+      await clock.advance(180);
       await serviceBoot.dispose();
 
       await unlink(join(root, "special.md"));
@@ -75,7 +76,7 @@ describe("exact special path (lstat kind)", () => {
         });
       }) as typeof defaultSyncService.syncPaths;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         ...portableWatchOptions(),
         collections: [coll("notes", root)],
         eventBus: null,
@@ -88,16 +89,16 @@ describe("exact special path (lstat kind)", () => {
         }),
       });
       service.start();
-      await Bun.sleep(150);
+      await clock.advance(150);
       cb?.("rename", "special.md");
-      await Bun.sleep(1_000);
+      await clock.advance(1_000);
       expect(inactiveBatches.some((b) => b.includes("special.md"))).toBe(true);
       expect(inactive).toContain("special.md");
       expect(syncBatches.every((b) => !b.includes("special.md"))).toBe(true);
       await service.dispose();
     } finally {
       restoreSpecial?.();
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 });
@@ -188,7 +189,7 @@ describe("dirty generation retention", () => {
         return originalInactivate(collection, store, relPaths, options);
       }) as typeof defaultSyncService.inactivateAbsentSources;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         ...portableWatchOptions(),
         collections: [coll("notes", root)],
         eventBus: null,
@@ -202,11 +203,11 @@ describe("dirty generation retention", () => {
       });
       // Baseline with seed only, then add new.md so dirty discovers a candidate.
       service.start();
-      await Bun.sleep(200);
+      await clock.advance(200);
       await writeFile(join(root, "new.md"), "n");
       // Ambiguous dirty discovers new.md; first sync fails, dirty retained.
       cb?.("rename", "new.md.tmp");
-      await Bun.sleep(1_600);
+      await clock.advance(1_600);
       expect(pathCalls).toBeGreaterThanOrEqual(2);
       expect(pathBatches.some((b) => b.includes("new.md"))).toBe(true);
       expect(docs.get("new.md")?.active).toBe(true);
@@ -214,13 +215,13 @@ describe("dirty generation retention", () => {
       // Delete after successful classified generation committed snapshot.
       await unlink(join(root, "new.md"));
       cb?.("rename", "new.md");
-      await Bun.sleep(1_400);
+      await clock.advance(1_400);
       expect(inactiveBatches.some((b) => b.includes("new.md"))).toBe(true);
       expect(inactive).toContain("new.md");
       expect(service.getState().queuedCollections).toEqual([]);
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -267,7 +268,7 @@ describe("dirty generation retention", () => {
             })),
         })) as typeof defaultSyncService.syncPaths;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         ...portableWatchOptions(),
         collections: [coll("notes", root)],
         eventBus: null,
@@ -281,16 +282,16 @@ describe("dirty generation retention", () => {
       });
       // Baseline includes gone.md so later unlink is a proven snapshot removal.
       service.start();
-      await Bun.sleep(200);
+      await clock.advance(200);
       await unlink(join(root, "gone.md"));
       cb?.("rename", "gone.md");
-      await Bun.sleep(1_800);
+      await clock.advance(1_800);
       expect(inactivateCalls).toBeGreaterThanOrEqual(2);
       expect(inactive).toContain("gone.md");
       expect(service.getState().queuedCollections).toEqual([]);
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 });
