@@ -2896,11 +2896,18 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
         params.push(`${directory}/`, `${directory}0`);
       }
       const rows = db
-        .query<{ rel_path: string }, string[]>(
-          `SELECT rel_path FROM documents WHERE ${filters.join(" AND ")} ORDER BY id`
+        .query<Pick<DbDocumentRow, "rel_path" | "typed_metadata">, string[]>(
+          `SELECT rel_path, typed_metadata FROM documents
+           WHERE ${filters.join(" AND ")} ORDER BY id`
         )
         .all(...params);
-      return ok(rows.map((row) => row.rel_path));
+      return ok(
+        rows.map((row) => {
+          // Preserve mapDocumentRow's failure for corrupt candidate metadata.
+          if (row.typed_metadata) parseStoredTypedMetadata(row.typed_metadata);
+          return row.rel_path;
+        })
+      );
     } catch (cause) {
       return err(
         "QUERY_FAILED",

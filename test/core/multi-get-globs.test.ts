@@ -116,14 +116,23 @@ test("invalid patterns throw only when there are active paths to test", async ()
   expect(failure).toEqual(new TypeError("pattern is too long"));
 });
 
-test("the CLI ignores list failures and the SDK reports the invalid ref", async () => {
-  const closed = new SqliteAdapter();
+test("corrupt candidate metadata fails the whole glob on both surfaces", async () => {
   const ref = "notes/docs/*.md";
-  expect(await expandGlobs([ref], closed, "ignore")).toEqual({
-    expanded: [],
-    invalidRefs: [],
-  });
-  expect((await multiGetDocuments(closed, config, [ref])).skipped).toEqual([
-    { ref, reason: "invalid_ref" },
-  ]);
+  const update = store
+    .getRawDb()
+    .query(
+      "UPDATE documents SET typed_metadata = ? WHERE collection = 'notes' AND rel_path = 'docs/a.md'"
+    );
+  update.run("{");
+  try {
+    expect(await expandGlobs([ref], store, "ignore")).toEqual({
+      expanded: [],
+      invalidRefs: [],
+    });
+    const result = await multiGetDocuments(store, config, [ref]);
+    expect(result.documents).toEqual([]);
+    expect(result.skipped).toEqual([{ ref, reason: "invalid_ref" }]);
+  } finally {
+    update.run(null);
+  }
 });
