@@ -1,9 +1,11 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+// pdfjs reads DOMMatrix when the PDF modules load.
+import "../../../../helpers/happy-dom";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { PdfPageView } from "../../../../../src/serve/public/components/pdf/PdfPageView";
+import { act, cleanup, render, screen, waitFor } from "../../../../helpers/dom";
 
 const sanitizeAnnotationUrl = mock((url: string) => {
   if (url.startsWith("https:") || url.startsWith("http:")) return url;

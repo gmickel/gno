@@ -86,6 +86,9 @@ export async function apiFetch<T>(
 ): Promise<{
   data: T | null;
   error: string | null;
+  /** HTTP status and structured error code when a failed request supplied them. */
+  status?: number;
+  errorCode?: string;
   /** `error.details` of the JSON error envelope, when the server sent one. */
   details?: Record<string, unknown>;
   /**
@@ -94,16 +97,18 @@ export async function apiFetch<T>(
    */
   outcomeUnknown?: true;
 }> {
+  let status: number | undefined;
   try {
     const res = await fetch(endpoint, {
       headers: { "Content-Type": "application/json" },
       ...options,
     });
+    status = res.status;
 
     const { json, parseError } = await parseJsonSafe(res);
 
     if (parseError) {
-      return { data: null, error: parseError, outcomeUnknown: true };
+      return { data: null, error: parseError, status, outcomeUnknown: true };
     }
 
     if (!res.ok) {
@@ -117,6 +122,8 @@ export async function apiFetch<T>(
       return {
         data: null,
         error: apiError.error?.message || `Request failed: ${res.status}`,
+        status,
+        errorCode: apiError.error?.code,
         details: apiError.error?.details,
         ...(writeOutcomeUnknown(res.status, apiError.error?.code)
           ? { outcomeUnknown: true as const }
@@ -129,6 +136,7 @@ export async function apiFetch<T>(
     return {
       data: null,
       error: err instanceof Error ? err.message : "Network error",
+      status,
       outcomeUnknown: true,
     };
   }

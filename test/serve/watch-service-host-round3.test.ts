@@ -10,14 +10,15 @@ import { join } from "node:path"; // Bun has no path utilities
 import type { WatcherSnapshotFs } from "../../src/serve/watch-snapshot";
 
 import { defaultSyncService } from "../../src/ingestion";
-import { CollectionWatchService } from "../../src/serve/watch-service";
-import { safeRm } from "../helpers/cleanup";
+import { useWatchClock } from "./helpers/watch-clock";
 import {
   createCollection,
   createStubStore,
   createSyncResult,
   installWatchServiceSyncReset,
 } from "./helpers/watch-service-fixtures";
+
+const clock = useWatchClock();
 
 installWatchServiceSyncReset();
 
@@ -85,7 +86,7 @@ describe("unsupported FS ambiguous → full reconcile", () => {
         });
       }) as typeof defaultSyncService.syncCollection;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         collections: [createCollection("notes", root)],
         eventBus: null,
         scheduler: null,
@@ -110,14 +111,14 @@ describe("unsupported FS ambiguous → full reconcile", () => {
       });
       service.start();
       cb?.("rename", "final.md.tmp");
-      await Bun.sleep(700);
+      await clock.advance(700);
       expect(collectionCalls).toBeGreaterThanOrEqual(1);
       expect(completePaths.some((p) => p.includes("final.md"))).toBe(true);
       expect(pathOps).toEqual([]);
       expect(service.getState().queuedCollections).toEqual([]);
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -142,7 +143,7 @@ describe("unsupported FS ambiguous → full reconcile", () => {
         });
       }) as typeof defaultSyncService.syncCollection;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         collections: [createCollection("notes", root)],
         eventBus: null,
         scheduler: null,
@@ -162,7 +163,7 @@ describe("unsupported FS ambiguous → full reconcile", () => {
       });
       service.start();
       cb?.("change", null);
-      await Bun.sleep(1_600);
+      await clock.advance(1_600);
       expect(collectionCalls).toBeGreaterThanOrEqual(3);
       expect(collectionCalls).toBeLessThanOrEqual(5);
       if (callTimes.length >= 2) {
@@ -173,7 +174,7 @@ describe("unsupported FS ambiguous → full reconcile", () => {
       expect(pathOps).toEqual([]);
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 });
@@ -198,7 +199,7 @@ describe("second generation during full sync", () => {
       defaultSyncService.syncPaths = (async () => {
         pathCalls += 1;
         if (pathCalls === 1) {
-          await firstGate;
+          await clock.gate(firstGate);
         }
         return createSyncResult({
           filesProcessed: 1,
@@ -210,7 +211,7 @@ describe("second generation during full sync", () => {
         collectionCalls += 1;
         seenFingerprints.push(options?.contentTypeRulesFingerprint);
         if (collectionCalls === 1) {
-          await firstGate;
+          await clock.gate(firstGate);
           return createSyncResult({
             filesProcessed: 1,
             filesUpdated: 1,
@@ -224,7 +225,7 @@ describe("second generation during full sync", () => {
         });
       }) as typeof defaultSyncService.syncCollection;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         collections: [createCollection("notes", rootA)],
         eventBus: null,
         scheduler: null,
@@ -235,26 +236,24 @@ describe("second generation during full sync", () => {
         watchFactory: pathWatch(callbacks),
       });
       service.start();
-      await Bun.sleep(40);
+      await clock.advance(40);
       callbacks.get(rootA)?.("change", "note.md");
-      await Bun.sleep(150);
+      await clock.advance(150);
       service.updateCollections([createCollection("notes", rootB)], {
         contentTypeRulesFingerprint: "gen-b",
       });
-      await Bun.sleep(100);
+      await clock.advance(100);
       service.updateCollections([createCollection("notes", rootC)], {
         contentTypeRulesFingerprint: "gen-c",
       });
       finishFirst?.();
-      await Bun.sleep(1_000);
+      await clock.advance(1_000);
       expect(collectionCalls).toBeGreaterThanOrEqual(1);
       expect(seenFingerprints.at(-1)).toBe("gen-c");
       expect(service.getState().queuedCollections).toEqual([]);
       await service.dispose();
     } finally {
-      await safeRm(rootA);
-      await safeRm(rootB);
-      await safeRm(rootC);
+      await clock.cleanup(rootA, rootB, rootC);
     }
   });
 });
@@ -287,7 +286,7 @@ describe("same-root config change with queued ambiguous work", () => {
         });
       }) as typeof defaultSyncService.syncCollection;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         collections: [createCollection("notes", root)],
         eventBus: null,
         scheduler: null,
@@ -309,14 +308,14 @@ describe("same-root config change with queued ambiguous work", () => {
         }),
       });
       service.start();
-      await Bun.sleep(60);
+      await clock.advance(60);
       cb?.("rename", "doc.md.tmp");
-      await Bun.sleep(20);
+      await clock.advance(20);
       service.updateCollections(
         [createCollection("notes", root, { exclude: ["**/skip/**"] })],
         { contentTypeRulesFingerprint: "after" }
       );
-      await Bun.sleep(900);
+      await clock.advance(900);
       expect(
         pathBatches.some((batch) => batch.includes("doc.md")) ||
           collectionCalls >= 1
@@ -324,7 +323,7 @@ describe("same-root config change with queued ambiguous work", () => {
       expect(collectionCalls).toBeGreaterThanOrEqual(1);
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 });
@@ -360,7 +359,7 @@ describe("partial success settlement", () => {
         });
       }) as typeof defaultSyncService.syncPaths;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         collections: [createCollection("notes", root)],
         eventBus: null,
         scheduler: null,
@@ -377,16 +376,16 @@ describe("partial success settlement", () => {
         }),
       });
       service.start();
-      await Bun.sleep(40);
+      await clock.advance(40);
       cb?.("change", "a.md");
       cb?.("change", "b.md");
-      await Bun.sleep(1_200);
+      await clock.advance(1_200);
       expect(attempts).toBeGreaterThanOrEqual(2);
       expect(completeA.filter((p) => p === "a.md").length).toBe(1);
       expect(completeA).toContain("b.md");
       await service.dispose();
     } finally {
-      await safeRm(root);
+      await clock.cleanup(root);
     }
   });
 
@@ -409,7 +408,7 @@ describe("partial success settlement", () => {
       defaultSyncService.syncPaths = (async () => {
         pathCalls += 1;
         if (pathCalls === 1) {
-          await firstGate;
+          await clock.gate(firstGate);
         }
         return createSyncResult({
           filesProcessed: 1,
@@ -441,7 +440,7 @@ describe("partial success settlement", () => {
         });
       }) as typeof defaultSyncService.syncCollection;
 
-      const service = new CollectionWatchService({
+      const service = clock.create({
         collections: [createCollection("notes", rootA)],
         eventBus: null,
         scheduler: {
@@ -460,12 +459,12 @@ describe("partial success settlement", () => {
         watchFactory: pathWatch(callbacks),
       });
       service.start();
-      await Bun.sleep(40);
+      await clock.advance(40);
       callbacks.get(rootA)?.("change", "old.md");
-      await Bun.sleep(150);
+      await clock.advance(150);
       service.updateCollections([createCollection("notes", rootB)]);
       finishFirst?.();
-      await Bun.sleep(1_200);
+      await clock.advance(1_200);
       expect(collectionCalls).toBeGreaterThanOrEqual(2);
       // onSyncComplete once per completed gen attempt; scheduler settles content once.
       expect(completeCalls.length).toBeGreaterThanOrEqual(2);
@@ -473,8 +472,7 @@ describe("partial success settlement", () => {
       expect(schedulerPaths).toContain("bad.md");
       await service.dispose();
     } finally {
-      await safeRm(rootA);
-      await safeRm(rootB);
+      await clock.cleanup(rootA, rootB);
     }
   });
 });

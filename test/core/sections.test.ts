@@ -354,6 +354,62 @@ describe("section targets", () => {
     expect(resolution.candidates?.length).toBeGreaterThan(1);
   });
 
+  test("assigns repeated heading markers to the enclosing section before the title", async () => {
+    const target = await createSectionTarget({
+      content: "# Old\n## B",
+      uri: DOC_URI,
+      line: 1,
+    });
+    expect(target?.quote.exact).toBe("## B");
+    if (!target) return;
+
+    const content = [
+      "Preamble",
+      "## B outside any section",
+      "# Parent",
+      "## A",
+      "### Deep",
+      "```",
+      "## B inside the fence",
+      "```",
+      "## B sibling",
+      "# Next",
+      "## B child",
+    ].join("\n");
+    const resolution = await resolveSectionTarget({ content, target });
+    expect(resolution.status).toBe("ambiguous");
+    expect(resolution.candidates?.map((entry) => entry.anchor)).toEqual([
+      "deep",
+      "parent",
+      "next",
+    ]);
+  });
+
+  test("keeps first anchor order and applies structural matches last on collisions", async () => {
+    const body = "Repeated paragraph. ".repeat(8);
+    const target = await createSectionTarget({
+      content: `# Old\n${body}`,
+      uri: DOC_URI,
+      line: 1,
+    });
+    expect(target).not.toBeNull();
+    if (!target) return;
+
+    // Both the second A and the literal A-2 have anchor a-2.
+    const content = `# A\n${body}\n# A\n${body}\n# B\n${body}\n# A-2\n`;
+    for (const { intro, lines } of [
+      { intro: "", lines: [1, 7, 5] },
+      { intro: "Intro\n", lines: [1, 3, 5] },
+    ]) {
+      const resolution = await resolveSectionTarget({
+        content: content + intro + body,
+        target,
+      });
+      expect(resolution.reason).toBe("quote_context_multiple_matches");
+      expect(resolution.candidates?.map((entry) => entry.line)).toEqual(lines);
+    }
+  });
+
   test("returns stale when fingerprint drifts without unique recovery", async () => {
     const original = [
       "# Doc",

@@ -1,3 +1,4 @@
+import "../../test/helpers/dom";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { extractVisiblePage } from "../src/extract";

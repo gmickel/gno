@@ -346,16 +346,16 @@ async function exportDocumentArtifact(
   const title = options.title ?? deriveExportedTitle(doc);
   const slug = deriveExportedSlug(doc);
   const visibility = resolveVisibility(options.visibility);
-  const bundleAttachments = collection !== null;
-  const basenameIndex =
-    bundleAttachments && collection
-      ? await buildAttachmentBasenameIndex(collection.path, collection.exclude)
-      : null;
+  // Stripping private images can join "!" and "[[". An empty map keeps the
+  // full publish sanitizer active when no image syntax is possible.
+  const basenameIndex = rawMarkdown.includes("!")
+    ? await buildAttachmentBasenameIndex(collection.path, collection.exclude)
+    : new Map<string, string[]>();
 
   const sanitized = await sanitizeNoteMarkdown({
     basenameIndex,
-    collectionExcludes: collection?.exclude,
-    collectionRoot: bundleAttachments && collection ? collection.path : null,
+    collectionExcludes: collection.exclude,
+    collectionRoot: collection.path,
     noteSlug: slug,
     rawMarkdown,
     sourceRelPath: doc.relPath,

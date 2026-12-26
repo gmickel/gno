@@ -288,6 +288,9 @@ const WHITESPACE_REGEX = /\s+/;
 const SINGLE_LINE_QUERY_PATTERN = /[\r\n]/;
 const DOUBLE_QUOTE_PATTERN = /"/g;
 const DOC_EDGE_TYPE_PATTERN = /^[a-z][a-z0-9_]*$/;
+const PRINTABLE_ASCII_URI = /^[ -~]+$/;
+// On a shuffled 100k index, range reads beat scans at 4k matches but lost at 8k.
+const URI_INDEX_MATCH_LIMIT = 4096;
 
 // Drop redundant probes only. The audit scope and its fingerprints still use
 // every declared prefix, including descendants listed before their ancestors.
@@ -2811,7 +2814,7 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
       const rows = db
         .query<DbDocumentRow, [string, string]>(
           `SELECT * FROM documents INDEXED BY idx_documents_record_source_path
-           WHERE collection = ? AND record_source_path = ?
+           WHERE collection = CAST(? AS TEXT) AND record_source_path = CAST(? AS TEXT)
            ORDER BY rel_path ASC, id ASC`
         )
         .all(collection, sourcePath);
@@ -2929,21 +2932,40 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
 
     try {
       const db = this.ensureOpen();
-      // Exact prefix boundary: `dir1/` never matches `dir10/...`.
-      // length(?) is code-point-safe (JS prefix.length is UTF-16 and breaks non-BMP).
-      // LIMIT max+1 detects overflow without returning a truncated success.
+      // In SQLite's binary order '/' is immediately before '0'. This bounds
+      // exactly the subtree, regardless of case, wildcards or Unicode width.
       const prefix = `${directory}/`;
+      const upper = `${directory}0`;
+      // The record index includes inactive history. Probe at most 129 index
+      // entries without fetching documents, then prefer the active-only index
+      // for dense ranges. This only chooses a plan, never a result limit.
+      const denseRecords = db
+        .query<{ present: number }, [string, string, string]>(
+          `SELECT 1 AS present FROM documents INDEXED BY idx_documents_record_source_path
+           WHERE collection = ? AND record_source_path >= ? AND record_source_path < ?
+           LIMIT 1 OFFSET 128`
+        )
+        .get(collection, prefix, upper);
+      const recordIndex = denseRecords
+        ? "idx_documents_collection_mtime"
+        : "idx_documents_record_source_path";
+      // UNION collapses shared containers and physical duplicates before max+1.
       const rows = db
         .query<{ source_path: string }, [string, string, string, number]>(
-          `SELECT DISTINCT ${WATCHER_SOURCE_PATH_SQL} AS source_path
-           FROM documents
-           WHERE collection = ?
-             AND active = 1
-             AND substr(${WATCHER_SOURCE_PATH_SQL}, 1, length(?)) = ?
+          `SELECT rel_path AS source_path
+           FROM documents INDEXED BY idx_docs_md_resolve
+           WHERE collection = ?1 AND active = 1
+             AND rel_path >= ?2 AND rel_path < ?3
+             AND (record_source_path IS NULL OR record_source_path = '')
+           UNION
+           SELECT record_source_path AS source_path
+           FROM documents INDEXED BY ${recordIndex}
+           WHERE collection = ?1 AND active = 1
+             AND record_source_path >= ?2 AND record_source_path < ?3
            ORDER BY source_path ASC
-           LIMIT ?`
+           LIMIT ?4`
         )
-        .all(collection, prefix, prefix, max + 1);
+        .all(collection, prefix, upper, max + 1);
 
       if (rows.length > max) {
         return err(
@@ -2995,6 +3017,47 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
         cause instanceof Error
           ? cause.message
           : "Failed to list active source paths",
+        cause
+      );
+    }
+  }
+
+  async listActiveDocumentPaths(
+    collection: string,
+    directory?: string
+  ): Promise<StoreResult<string[]>> {
+    try {
+      const db = this.ensureOpen();
+      const filters = ["active = 1"];
+      const params: string[] = [];
+      if (collection) {
+        filters.push("collection = ?");
+        params.push(collection);
+      }
+      if (directory) {
+        // In SQLite's binary order, "0" immediately follows "/".
+        filters.push("rel_path >= ? AND rel_path < ?");
+        params.push(`${directory}/`, `${directory}0`);
+      }
+      const rows = db
+        .query<Pick<DbDocumentRow, "rel_path" | "typed_metadata">, string[]>(
+          `SELECT rel_path, typed_metadata FROM documents
+           WHERE ${filters.join(" AND ")} ORDER BY id`
+        )
+        .all(...params);
+      return ok(
+        rows.map((row) => {
+          // Preserve mapDocumentRow's failure for corrupt candidate metadata.
+          if (row.typed_metadata) parseStoredTypedMetadata(row.typed_metadata);
+          return row.rel_path;
+        })
+      );
+    } catch (cause) {
+      return err(
+        "QUERY_FAILED",
+        cause instanceof Error
+          ? cause.message
+          : "Failed to list active document paths",
         cause
       );
     }
@@ -3161,6 +3224,52 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
         cause instanceof Error
           ? cause.message
           : "Failed to get documents by docids",
+        cause
+      );
+    }
+  }
+
+  async listDocumentsByUriPrefix(
+    prefix: string
+  ): Promise<StoreResult<DocumentRow[]>> {
+    // Canonical paths are percent-encoded. Keep JS semantics for other input,
+    // including prefixes ending partway through a surrogate pair.
+    if (!PRINTABLE_ASCII_URI.test(prefix)) {
+      const docs = await this.listDocuments();
+      return docs.ok
+        ? ok(docs.value.filter((d) => d.uri.startsWith(prefix)))
+        : docs;
+    }
+
+    try {
+      const db = this.ensureOpen();
+      // BINARY collation: the first key past "live/" is "live0".
+      const upper =
+        prefix.slice(0, -1) +
+        String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1);
+      const range = "uri >= ? AND uri < ?";
+      // A bounded covering-index probe avoids random table reads and sorting
+      // full rows for broad scopes. It never limits the result set.
+      const broad = db
+        .query<{ found: number }, [string, string]>(
+          `SELECT 1 AS found FROM documents WHERE ${range} LIMIT 1 OFFSET ${URI_INDEX_MATCH_LIMIT}`
+        )
+        .get(prefix, upper);
+      // Preserve table order for ties in the callers' stable locale sort.
+      const rows = db
+        .query<DbDocumentRow, [string, string]>(
+          `SELECT * FROM documents ${broad ? "NOT INDEXED" : ""}
+           WHERE ${range} ORDER BY id`
+        )
+        .all(prefix, upper);
+
+      return ok(
+        rows.filter((row) => row.uri.startsWith(prefix)).map(mapDocumentRow)
+      );
+    } catch (cause) {
+      return err(
+        "QUERY_FAILED",
+        cause instanceof Error ? cause.message : "Failed to list documents",
         cause
       );
     }
@@ -6416,7 +6525,11 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
       let visitedOverflow = false;
       let frontierOverflow = false;
       let depthOverflow = false;
-      for (let depth = 1; depth <= maxDepth + 1; depth += 1) {
+      for (
+        let depth = 1;
+        previous.length > 0 && depth <= maxDepth + 1;
+        depth += 1
+      ) {
         const rows = levelQuery(depth).all(
           JSON.stringify(previous.map((row) => [row.doc_id, row.path])),
           JSON.stringify([...visited]),
@@ -7436,29 +7549,29 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
               configuredJson
             );
 
-      // Chunks of active documents only (deduplicated by canonical chunk);
-      // content_chunks keeps rows of deleted documents until cleanup.
-      const chunkCount =
-        db
-          .query<{ count: number }, [string | null, string | null]>(
-            `
-            SELECT COUNT(*) as count
-            FROM content_chunks
-            WHERE mirror_hash IN (
-              SELECT mirror_hash FROM documents
-              WHERE active = 1 AND mirror_hash IS NOT NULL
-                AND (? IS NULL OR collection IN (SELECT value FROM json_each(?)))
-            )
-          `
-          )
-          .get(configuredJson, configuredJson)?.count ?? 0;
-
-      // Embedding backlog: skip legacy content_vectors scan when variantStatus is present.
-      const embeddingBacklog = variantStatus
-        ? variantStatus.backlog
+      // The legacy join yields one row per active canonical chunk, including
+      // chunks with no fresh vector. Verified variants supply their own backlog.
+      const { total: chunkCount, backlog: embeddingBacklog } = variantStatus
+        ? {
+            total:
+              db
+                .query<{ count: number }, [string | null, string | null]>(
+                  `
+                  SELECT COUNT(*) as count
+                  FROM content_chunks
+                  WHERE mirror_hash IN (
+                    SELECT mirror_hash FROM documents
+                    WHERE active = 1 AND mirror_hash IS NOT NULL
+                      AND (? IS NULL OR collection IN (SELECT value FROM json_each(?)))
+                  )
+                `
+                )
+                .get(configuredJson, configuredJson)?.count ?? 0,
+            backlog: variantStatus.backlog,
+          }
         : (db
             .query<
-              { count: number },
+              { total: number; backlog: number },
               [
                 string | null,
                 string | null,
@@ -7482,14 +7595,14 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
                 ))
                 GROUP BY mirror_hash, seq
               )
-              SELECT COUNT(*) AS count
+              SELECT COUNT(*) AS total,
+                     COUNT(*) FILTER (WHERE mv.mirror_hash IS NULL) AS backlog
               FROM active_mirrors am
               JOIN content_chunks c ON c.mirror_hash = am.mirror_hash
               LEFT JOIN matching_vectors mv
                 ON mv.mirror_hash = c.mirror_hash
                 AND mv.seq = c.seq
                 AND mv.embedded_at >= c.created_at
-              WHERE mv.mirror_hash IS NULL
             `
             )
             .get(
@@ -7498,7 +7611,7 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
               embedModel,
               embedModel,
               embedFingerprint
-            )?.count ?? 0);
+            ) ?? { total: 0, backlog: 0 });
 
       // Recent errors (last 24h)
       const recentErrorsRow = db

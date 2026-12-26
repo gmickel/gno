@@ -1,7 +1,6 @@
-import { screen } from "@testing-library/react";
 import { describe, expect, mock, test } from "bun:test";
 
-import { renderWithUser } from "../../../helpers/dom";
+import { screen, renderWithUser } from "../../../helpers/dom";
 
 describe("BrowseTreeSidebar", () => {
   test("allows collapsing the selected collection root in root view", async () => {
