@@ -1,7 +1,11 @@
-import { screen } from "@testing-library/react";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { apiOk, renderWithUser, setTestLocation } from "../../../helpers/dom";
+import {
+  screen,
+  apiOk,
+  renderWithUser,
+  setTestLocation,
+} from "../../../helpers/dom";
 
 const apiFetch = mock(async (..._args: unknown[]) => apiOk<unknown>({}));
 

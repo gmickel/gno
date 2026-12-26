@@ -1,4 +1,3 @@
-import { screen } from "@testing-library/react";
 import { describe, expect, mock, test } from "bun:test";
 
 import type { RetrievalTraceDetail } from "../../../src/core/retrieval-trace-management";
@@ -8,7 +7,7 @@ import {
   TracePurgeNotice,
   traceEvidenceSelections,
 } from "../../../src/serve/public/pages/trace-history-detail";
-import { renderWithUser } from "../../helpers/dom";
+import { screen, renderWithUser } from "../../helpers/dom";
 
 const detail = {
   runs: [

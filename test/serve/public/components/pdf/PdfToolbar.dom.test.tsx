@@ -1,4 +1,3 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
 import {
@@ -6,6 +5,7 @@ import {
   ZOOM_STOPS,
 } from "../../../../../src/serve/public/components/pdf/PdfToolbar";
 import { MAX_ZOOM, MIN_ZOOM } from "../../../../../src/serve/public/lib/pdf";
+import { cleanup, fireEvent, render, screen } from "../../../../helpers/dom";
 
 describe("PdfToolbar", () => {
   afterEach(() => {

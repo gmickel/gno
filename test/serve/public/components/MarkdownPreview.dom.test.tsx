@@ -1,7 +1,6 @@
-import { screen } from "@testing-library/react";
 import { describe, expect, test } from "bun:test";
 
-import { renderWithUser } from "../../../helpers/dom";
+import { screen, renderWithUser } from "../../../helpers/dom";
 
 describe("MarkdownPreview", () => {
   test("renders resolved wiki links as clickable document links", async () => {

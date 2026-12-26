@@ -1,7 +1,6 @@
-import { screen } from "@testing-library/react";
 import { expect, mock, test } from "bun:test";
 
-import { apiOk, renderWithUser } from "../../../helpers/dom";
+import { screen, apiOk, renderWithUser } from "../../../helpers/dom";
 
 const apiFetch = mock(async (...args: unknown[]) => {
   if (args[0] === "/api/capabilities")

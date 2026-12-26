@@ -1,14 +1,5 @@
 import type { ReactNode } from "react";
 
-import {
-  act,
-  cleanup,
-  createEvent,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
 import type { UsePdfDocumentResult } from "../../../../../src/serve/public/hooks/use-pdf-document";
@@ -33,6 +24,15 @@ import {
   type GnoGetDocumentParams,
   type PdfFallbackReason,
 } from "../../../../../src/serve/public/lib/pdf";
+import {
+  act,
+  cleanup,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "../../../../helpers/dom";
 
 // ── Unit-style stubs (via internal TestDepsProvider only) ───────────────────
 

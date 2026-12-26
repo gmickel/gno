@@ -1,10 +1,9 @@
-import { screen } from "@testing-library/react";
 import { expect, test } from "bun:test";
 import { useState } from "react";
 
 import { MetadataFilter } from "../../../src/serve/public/components/MetadataFilter";
 import { parseMetadataFilter } from "../../../src/serve/public/lib/metadata-filter";
-import { renderWithUser } from "../../helpers/dom";
+import { screen, renderWithUser } from "../../helpers/dom";
 
 function FilterHarness() {
   const [value, setValue] = useState("");
