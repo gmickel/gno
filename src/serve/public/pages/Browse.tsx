@@ -106,11 +106,9 @@ export default function Browse({ navigate, location }: PageProps) {
   const [favoriteCollections, setFavoriteCollections] = useState<string[]>([]);
   const [mobileTreeOpen, setMobileTreeOpen] = useState(false);
   const [createFolderOpen, setCreateFolderOpen] = useState(false);
-  const [createFolderName, setCreateFolderName] = useState("");
   const [createFolderError, setCreateFolderError] = useState<string | null>(
     null
   );
-  const [creatingFolder, setCreatingFolder] = useState(false);
   const limit = 25;
 
   const selectedCollection = selection.collection;
@@ -411,38 +409,6 @@ export default function Browse({ navigate, location }: PageProps) {
     }
   };
 
-  const handleCreateFolder = async () => {
-    if (!selectedCollection || !createFolderName.trim()) {
-      return;
-    }
-
-    setCreatingFolder(true);
-    setCreateFolderError(null);
-    const { data, error } = await apiFetch<CreateFolderResponse>(
-      "/api/folders",
-      {
-        method: "POST",
-        body: JSON.stringify({
-          collection: selectedCollection,
-          parentPath: selectedPath || undefined,
-          name: createFolderName.trim(),
-        }),
-      }
-    );
-    setCreatingFolder(false);
-
-    if (error) {
-      setCreateFolderError(error);
-      return;
-    }
-    if (data?.folderPath) {
-      setCreateFolderOpen(false);
-      setCreateFolderName("");
-      navigate(buildBrowseLocation(selectedCollection, data.folderPath));
-      setRefreshToken((current) => current + 1);
-    }
-  };
-
   const renderSidebar = () => (
     <BrowseTreeSidebar
       collections={tree?.collections ?? []}
@@ -689,44 +655,112 @@ export default function Browse({ navigate, location }: PageProps) {
         </DialogContent>
       </Dialog>
 
-      <Dialog onOpenChange={setCreateFolderOpen} open={createFolderOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Create folder</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3">
-            <Input
-              autoFocus
-              onChange={(event) => setCreateFolderName(event.target.value)}
-              placeholder="research"
-              value={createFolderName}
-            />
-            {selectedCollection && (
-              <p className="font-mono text-xs text-muted-foreground">
-                {selectedCollection}
-                {selectedPath ? ` / ${selectedPath}` : ""}
-              </p>
-            )}
-            {createFolderError && (
-              <p className="text-destructive text-sm">{createFolderError}</p>
-            )}
-            <div className="flex justify-end gap-2">
-              <Button
-                onClick={() => setCreateFolderOpen(false)}
-                variant="outline"
-              >
-                Cancel
-              </Button>
-              <Button
-                disabled={!createFolderName.trim() || creatingFolder}
-                onClick={() => void handleCreateFolder()}
-              >
-                {creatingFolder ? "Creating..." : "Create Folder"}
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <CreateFolderDialog
+        createFolderError={createFolderError}
+        createFolderOpen={createFolderOpen}
+        onCreated={(folderPath) => {
+          navigate(buildBrowseLocation(selectedCollection, folderPath));
+          setRefreshToken((current) => current + 1);
+        }}
+        selectedCollection={selectedCollection}
+        selectedPath={selectedPath}
+        setCreateFolderError={setCreateFolderError}
+        setCreateFolderOpen={setCreateFolderOpen}
+      />
     </div>
+  );
+}
+
+// Keep the draft mounted across dismissals without rerendering Browse on every key.
+function CreateFolderDialog({
+  createFolderError,
+  createFolderOpen,
+  onCreated,
+  selectedCollection,
+  selectedPath,
+  setCreateFolderError,
+  setCreateFolderOpen,
+}: {
+  createFolderError: string | null;
+  createFolderOpen: boolean;
+  onCreated: (folderPath: string) => void;
+  selectedCollection: string;
+  selectedPath: string;
+  setCreateFolderError: (error: string | null) => void;
+  setCreateFolderOpen: (open: boolean) => void;
+}) {
+  const [createFolderName, setCreateFolderName] = useState("");
+  const [creatingFolder, setCreatingFolder] = useState(false);
+
+  const handleCreateFolder = async () => {
+    if (!selectedCollection || !createFolderName.trim()) {
+      return;
+    }
+
+    setCreatingFolder(true);
+    setCreateFolderError(null);
+    const { data, error } = await apiFetch<CreateFolderResponse>(
+      "/api/folders",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          collection: selectedCollection,
+          parentPath: selectedPath || undefined,
+          name: createFolderName.trim(),
+        }),
+      }
+    );
+    setCreatingFolder(false);
+
+    if (error) {
+      setCreateFolderError(error);
+      return;
+    }
+    if (data?.folderPath) {
+      setCreateFolderOpen(false);
+      setCreateFolderName("");
+      onCreated(data.folderPath);
+    }
+  };
+
+  return (
+    <Dialog onOpenChange={setCreateFolderOpen} open={createFolderOpen}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Create folder</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3">
+          <Input
+            autoFocus
+            onChange={(event) => setCreateFolderName(event.target.value)}
+            placeholder="research"
+            value={createFolderName}
+          />
+          {selectedCollection && (
+            <p className="font-mono text-xs text-muted-foreground">
+              {selectedCollection}
+              {selectedPath ? ` / ${selectedPath}` : ""}
+            </p>
+          )}
+          {createFolderError && (
+            <p className="text-destructive text-sm">{createFolderError}</p>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button
+              onClick={() => setCreateFolderOpen(false)}
+              variant="outline"
+            >
+              Cancel
+            </Button>
+            <Button
+              disabled={!createFolderName.trim() || creatingFolder}
+              onClick={() => void handleCreateFolder()}
+            >
+              {creatingFolder ? "Creating..." : "Create Folder"}
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

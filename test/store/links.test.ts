@@ -1338,9 +1338,12 @@ describe("SqliteAdapter links", () => {
     });
 
     test("skips community detection for large returned graphs", async () => {
-      for (let i = 0; i < 2001; i++) {
-        await createTestDoc("notes", `large-${i}.md`, `Large ${i}`);
-      }
+      const seeded = await adapter.withTransaction(async () => {
+        for (let i = 0; i < 2001; i++) {
+          await createTestDoc("notes", `large-${i}.md`, `Large ${i}`);
+        }
+      });
+      if (!seeded.ok) throw new Error(seeded.error.message);
 
       const graph = await adapter.getGraph({
         collection: "notes",

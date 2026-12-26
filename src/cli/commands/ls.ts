@@ -79,14 +79,7 @@ async function fetchDocuments(
   }
 
   if (scope.startsWith("gno://")) {
-    const allDocs = await store.listDocuments();
-    if (!allDocs.ok) {
-      return allDocs;
-    }
-    return {
-      ok: true,
-      value: allDocs.value.filter((d) => d.uri.startsWith(scope)),
-    };
+    return store.listDocumentsByUriPrefix(scope);
   }
 
   return store.listDocuments(scope);

@@ -46,8 +46,8 @@ jobs:
           bun-version: 1.4.2
       - run: bun install --frozen-lockfile
       - run: bun run lint:check
-      - name: Check CI selection and documentation contracts
-        run: bun test test/scripts/ci.test.ts test/scripts/docs-verify.test.ts
+      - name: Check CI selection, suite discovery and documentation contracts
+        run: bun test test/scripts/ci.test.ts test/scripts/windows-test-scope.test.ts test/scripts/docs-verify.test.ts
   watcher-cross-platform:
     needs: changes
     if: needs.changes.outputs.core == 'true'
@@ -94,15 +94,17 @@ jobs:
   test:
     needs: changes
     if: needs.changes.outputs.core == 'true'
-    name: test (${{ matrix.os }}, Bun ${{ matrix.bun }})
+    name: test (${{ matrix.os }}, Bun ${{ matrix.bun }}, ${{ matrix.shard }})
     strategy:
-      # Show which Bun version fails instead of cancelling the other one.
+      # Finish every shard even if another shard or the package check fails.
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        bun: ${{ fromJSON(needs.changes.outputs.latest == 'true' && '["1.4.2","latest"]' || '["1.4.2"]') }}
-        include:
-          - os: ubuntu-latest
+        # On PRs this leaves one of five macOS slots for Watcher.
+        shard: [1/3, 2/3, 3/3, package]
+        bun: ${{ fromJSON(needs.changes.outputs.latest == 'true' && '["1.4.2","1.5.0","latest"]' || '["1.4.2","1.5.0"]') }}
+        exclude:
+          - os: macos-latest
             bun: 1.5.0
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
@@ -115,15 +117,9 @@ jobs:
         with:
           bun-version: 1.4.2
 
-      - name: Cache Bun packages
-        uses: actions/cache@v6
-        with:
-          path: ~/.bun/install/cache
-          key: bun-cache-${{ runner.os }}-${{ hashFiles('**/bun.lock') }}
-          restore-keys: bun-cache-${{ runner.os }}-
-
       - name: Cache package-smoke embedding model
         uses: actions/cache@v6
+        if: matrix.shard == 'package'
         with:
           path: ~/.cache/gno/package-smoke
           key: package-smoke-embeddinggemma-0f741b5a-${{ runner.os }}
@@ -146,40 +142,43 @@ jobs:
 
       # Releases build the clipper archive with the pinned Bun only.
       - name: Verify reproducible browser clipper package
-        if: matrix.os == 'ubuntu-latest' && matrix.bun == '1.4.2'
+        if: matrix.shard == 'package' && matrix.os == 'ubuntu-latest' && matrix.bun == '1.4.2'
         run: bun run verify:clipper-package
 
       - name: Test installed browser clipper package
-        if: matrix.os == 'ubuntu-latest' && matrix.bun == '1.4.2'
+        if: matrix.shard == 'package' && matrix.os == 'ubuntu-latest' && matrix.bun == '1.4.2'
         run: bun run test:package:clipper
 
       - name: Test
+        if: matrix.shard != 'package'
         # Explicit bash so GitHub adds -o pipefail; the TTY-workaround pipe
         # to cat otherwise swallows bun test's exit code (false-green CI).
         # test-tmp-check runs bun test under a fresh TMPDIR and fails when
         # the run leaves anything in it. Call scripts directly here: inside
         # `bun run`, `bun` is the pinned version from node_modules/.bin.
         shell: bash
-        run: bun scripts/test-tmp-check.ts | cat
+        run: bun scripts/test-tmp-check.ts --shard=${{ matrix.shard }} --timings=.github/test-timings.json | cat
         env:
           CI: "true"
 
       - name: Provision pinned package-smoke model
+        if: matrix.shard == 'package'
         run: bun scripts/package-smoke-model.ts
 
       - name: Test packed resident gateway
+        if: matrix.shard == 'package'
         run: bun scripts/package-smoke.ts
 
   test-windows:
     needs: changes
     if: needs.changes.outputs.windows == 'true'
-    name: test-windows (Bun ${{ matrix.bun }})
+    name: test-windows (Bun ${{ matrix.bun }}, ${{ matrix.shard }})
     strategy:
       fail-fast: false
       matrix:
+        shard: [1/4, 2/4, 3/4, 4/4]
         bun: ${{ fromJSON(needs.changes.outputs.latest == 'true' && '["1.4.2","latest"]' || '["1.4.2"]') }}
     runs-on: windows-latest
-    # Normal run is 12-14 minutes; a hung test must not hold a runner for 6 hours.
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
@@ -188,13 +187,6 @@ jobs:
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2
-
-      - name: Cache Bun packages
-        uses: actions/cache@v6
-        with:
-          path: ~/.bun/install/cache
-          key: bun-cache-Windows-${{ hashFiles('**/bun.lock') }}
-          restore-keys: bun-cache-Windows-
 
       # Match the release matrix's proven isolated temp root. runner.temp can
       # retain locks long enough to cascade EBUSY and path-shape failures.
@@ -219,7 +211,7 @@ jobs:
 
       - name: Test
         shell: cmd
-        run: bun test --max-concurrency=1 --timeout 20000
+        run: bun test --max-concurrency=1 --timeout 20000 --shard=${{ matrix.shard }} --timings=.github/test-timings.json
         env:
           CI: "true"
 
