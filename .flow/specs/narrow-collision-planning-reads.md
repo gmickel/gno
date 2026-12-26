@@ -21,6 +21,10 @@ Read projection only. No changes to writes, access, billing, schema, migration, 
 
 An open-existing request mapped all 30,000 document rows before a lookup. An unchecked projection allowed planning to proceed on malformed stored metadata and must be avoided.
 
+Serve needs two columns for this read. Every logical `rel_path` reserves a name, including inactive rows, and `typed_metadata` must pass the same parser as a full document. Keep the capture disk scan and the exact document lookup on open.
+
+Use a fully indexed collection for the comparison. Seeding document rows without Markdown mirrors added thousands of content lookups during capture sync. With 30,000 indexed notes and the watcher active, median loopback HTTP times fell from 50.5 to 11.8 ms for open and 151.1 to 110.2 ms for capture across 21 warm requests per operation and version.
+
 ## Open Questions
 
 None.

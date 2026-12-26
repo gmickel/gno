@@ -49,6 +49,16 @@ None.
 - trim-replay-source-lookups
 - speed-up-moderate-markdown-link-batches
 - load-quick-switcher-sections-by-uri
+- count-legacy-status-chunks-once
+- avoid-title-probes-without-legacy-vectors
+- skip-empty-graph-edge-staging-work
+- avoid-attachment-scans-for-plain-exports
+- avoid-discarded-work-in-standalone-conversion
+- limit-keyword-exclusion-work-to-eligible-candidates
+- skip-empty-graph-levels
+- avoid-recounting-configured-collections
+- avoid-rewriting-clean-shared-fts-rows
+- avoid-excess-journal-reads-at-the-count-cap
 
 ## Goal log
 
@@ -57,3 +67,5 @@ None.
 - 2026-12-26 — Reproduced repeated fixture writes and browser startup overhead, compared runner setup times, and scoped two additional runtime experiments on link detection and directory changes.
 - 2026-12-26 — Identified avoidable wall-clock waits in simulated watcher tests. Challenged two narrower store reads with malformed metadata and retained validation as a requirement.
 - 2026-12-26 — Measured UI polling and four additional cost opportunities. Rejected removal of an embedding probe on dimension drift and parked the independent defect.
+- 2026-12-26 — Landed narrow-collision-planning-reads in #405 after all checks. Measured status, graph, collection and conversion costs. Parked a trace export experiment over scope and error-order regressions.
+- 2026-12-26 — Landed lighten-browse-tree-reads in #404 after 17 successful checks. Rejected backlink query fusion after regressions on common names and hubs. Scoped duplicate indexing and journal reads with independent controls. Parked separate stream, index reporting and input validation defects.

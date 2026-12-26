@@ -2776,6 +2776,32 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
     }
   }
 
+  /** Collision planning reserves logical paths, including inactive documents. */
+  async listCollisionRelPaths(
+    collection: string
+  ): Promise<StoreResult<string[]>> {
+    try {
+      const rows = this.ensureOpen()
+        .query<Pick<DbDocumentRow, "rel_path" | "typed_metadata">, [string]>(
+          "SELECT rel_path, typed_metadata FROM documents WHERE collection = ?"
+        )
+        .all(collection);
+      return ok(
+        rows.map((row) => {
+          // Fail before planning a write on the same invalid rows as mapDocumentRow.
+          if (row.typed_metadata) parseStoredTypedMetadata(row.typed_metadata);
+          return row.rel_path;
+        })
+      );
+    } catch (cause) {
+      return err(
+        "QUERY_FAILED",
+        cause instanceof Error ? cause.message : "Failed to list documents",
+        cause
+      );
+    }
+  }
+
   async listActiveDirectChildSourcePaths(
     collection: string,
     dirRelPath: string,
@@ -2924,26 +2950,54 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
 
   async listActiveDocumentsForBrowse(
     collection?: string
-  ): Promise<StoreResult<DocumentRow[]>> {
+  ): Promise<
+    StoreResult<
+      Pick<
+        DocumentRow,
+        "collection" | "relPath" | "recordSourcePath" | "active"
+      >[]
+    >
+  > {
     try {
       const db = this.ensureOpen();
+      type BrowseRow = Pick<
+        DbDocumentRow,
+        | "collection"
+        | "rel_path"
+        | "record_source_path"
+        | "active"
+        | "typed_metadata"
+      >;
+      const select = `SELECT collection, rel_path, record_source_path, active, typed_metadata
+                      FROM documents`;
       const rows = collection
         ? db
-            .query<DbDocumentRow, [string]>(
-              `SELECT * FROM documents
+            .query<BrowseRow, [string]>(
+              `${select}
                WHERE collection = ? AND active = 1
                ORDER BY rel_path ASC, id ASC`
             )
             .all(collection)
         : db
-            .query<DbDocumentRow, []>(
-              `SELECT * FROM documents
+            .query<BrowseRow, []>(
+              `${select}
                WHERE active = 1
                ORDER BY collection ASC, rel_path ASC, id ASC`
             )
             .all();
 
-      return ok(rows.map(mapDocumentRow));
+      return ok(
+        rows.map((row) => {
+          // Keep mapDocumentRow's corruption check even though Browse omits metadata.
+          if (row.typed_metadata) parseStoredTypedMetadata(row.typed_metadata);
+          return {
+            collection: row.collection,
+            relPath: row.rel_path,
+            recordSourcePath: row.record_source_path,
+            active: row.active === 1,
+          };
+        })
+      );
     } catch (cause) {
       return err(
         "QUERY_FAILED",
