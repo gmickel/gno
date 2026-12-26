@@ -21,6 +21,10 @@ No parser, sandbox, permission, worker-budget or file-policy relaxation.
 
 A linked Markdown example spent most of its preparation time deriving indexing results that standalone conversion did not consume. A change must use the same input for both runs.
 
+For 1,500 linked bullets with inline code, conversion took a median 0.16 ms while code-region detection took 152 ms. Standalone calls discarded 1,500 links and 20 chunks. Return only the mirror after the shared conversion checkpoint. Indexing still prepares the full document.
+
+Verify the worker and compiled child against their respective baselines. Both must enforce the conversion deadline, memory and output limits, and recover after cancellation. A timeout caused only by indexing work after conversion no longer applies to standalone calls. On a synthetic 20 ms budget, indexing still timed out in code-region detection while standalone conversion succeeded.
+
 ## Open Questions
 
 None.
