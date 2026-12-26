@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -200,6 +200,54 @@ describe("diagnoseGraphQuery", () => {
         depth: 2,
       },
     ]);
+  });
+
+  test("stops querying levels when an isolated root has no neighbors", async () => {
+    const root = await createDoc("root.md", "Root");
+    const queries = spyOn(adapter.getRawDb(), "query");
+    try {
+      const result = await adapter.queryGraphTraversal(root.id, {
+        maxDepth: 6,
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.value.nodes.map(({ doc }) => doc.id)).toEqual([root.id]);
+      expect(result.value.edges).toEqual([]);
+      expect(result.value.truncated).toBe(false);
+      // One expansion, then the final node and edge reads.
+      expect(queries).toHaveBeenCalledTimes(3);
+    } finally {
+      queries.mockRestore();
+    }
+  });
+
+  test("checks depth overflow even when the visited limit is full", async () => {
+    const root = await createDoc("root.md", "Root");
+    const next = await createDoc("next.md", "Next");
+    const last = await createDoc("last.md", "Last");
+    for (const [from, to] of [
+      [root, next],
+      [next, last],
+    ] as const) {
+      await adapter.setDocEdges(
+        from.id,
+        [{ targetDocId: to.id, edgeType: "mentions", confidence: "parsed" }],
+        "wikilink"
+      );
+    }
+
+    const result = await diagnoseGraphQuery(adapter, root.uri, {
+      maxDepth: 1,
+      visitedLimit: 2,
+    });
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data.nodes.map((node) => node.uri)).toEqual([
+      root.uri,
+      next.uri,
+    ]);
+    expect(result.data.meta.truncated).toBe(true);
+    expect(result.data.meta.warnings).toEqual(["maxDepth reached"]);
   });
 
   test("walks the maximum depth in both directions", async () => {

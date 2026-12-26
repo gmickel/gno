@@ -1,7 +1,7 @@
 /**
  * Integration tests for publish export attachment bundling.
  */
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 // node:fs/promises — structural ops; no Bun equivalent
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 // node:os tmpdir — no Bun equivalent
@@ -19,6 +19,7 @@ import {
   serializePublishArtifact,
   validatePublishAssetContract,
 } from "../../src/publish/artifact-assets";
+import * as attachmentPath from "../../src/publish/attachment-path";
 import { decryptEncryptedArtifactPayload } from "../../src/publish/encrypted-export";
 import { exportPublishArtifact } from "../../src/publish/export-service";
 import { ok } from "../../src/store/types";
@@ -68,6 +69,70 @@ const buildDocument = (
 });
 
 describe("exportPublishArtifact attachment bundling", () => {
+  test("skips the basename scan only for single notes without an exclamation mark", async () => {
+    const root = await mkdtemp(join(tmpdir(), "gno-export-single-"));
+    roots.push(root);
+    await Bun.write(join(root, "a/plot.png"), PNG_1X1);
+    await Bun.write(join(root, "b/plot.png"), PNG_1X1);
+    const doc = buildDocument({ id: 1, relPath: "home.md" });
+    const audit = mock(async () => ok("inserted" as const));
+    const exportNote = (markdown: string) =>
+      exportPublishArtifact({
+        collections: [
+          {
+            name: "atlas",
+            path: root,
+            pattern: "**/*",
+            exclude: [],
+            include: [],
+          },
+        ],
+        options: { configPath: join(root, "config/config.yml") },
+        store: {
+          getDocumentByUri: async () => ok(doc),
+          getContent: async () => ok(markdown),
+          getTagsForDoc: async () => ok([]),
+          appendEgressAuditReceiptWithRetention: audit,
+        } as unknown as StorePort,
+        target: doc.uri,
+      });
+
+    const scan = spyOn(attachmentPath, "buildAttachmentBasenameIndex");
+    try {
+      const plain = await exportNote(
+        "See [[guide|Guide]] and [[_internal/draft]]."
+      );
+      expect(scan).not.toHaveBeenCalled();
+      if (plain.artifact.version !== 1) throw new Error("expected v1");
+      expect(plain.artifact.spaces[0]?.notes[0]?.markdown).toBe(
+        "See Guide and ."
+      );
+      expect(plain.warnings.map((warning) => warning.kind)).toEqual([
+        "internal-reference-stripped",
+      ]);
+      expect(plain.assetSummary.diagnostics).toEqual([]);
+      expect(audit).toHaveBeenCalledTimes(1);
+
+      const punctuated = await exportNote("Hello!");
+      expect(scan).toHaveBeenCalledTimes(1);
+      if (punctuated.artifact.version !== 1) throw new Error("expected v1");
+      expect(punctuated.artifact.spaces[0]?.notes[0]?.id).toBe(
+        plain.artifact.spaces[0]?.notes[0]?.id
+      );
+
+      // Removing the private image joins "!" and "[[plot.png]]".
+      const joined = await exportNote(
+        "See !![private](_internal/x.png)[[plot.png]]"
+      );
+      expect(scan).toHaveBeenCalledTimes(2);
+      expect(joined.assetSummary.diagnostics.map((item) => item.code)).toEqual([
+        "ASSET_AMBIGUOUS",
+      ]);
+    } finally {
+      scan.mockRestore();
+    }
+  });
+
   test("bundles local rasters into v1 artifacts with assetSummary", async () => {
     const root = await mkdtemp(join(tmpdir(), "gno-export-attach-"));
     roots.push(root);

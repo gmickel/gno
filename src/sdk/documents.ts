@@ -383,7 +383,7 @@ export async function listDocuments(
   const docsResult = !scope
     ? await store.listDocuments()
     : scope.startsWith("gno://")
-      ? await store.listDocuments()
+      ? await store.listDocumentsByUriPrefix(scope)
       : await store.listDocuments(scope);
 
   if (!docsResult.ok) {
@@ -392,11 +392,7 @@ export async function listDocuments(
     });
   }
 
-  const inScope = docsResult.value
-    .filter((d) => d.active)
-    .filter((d) =>
-      !scope?.startsWith("gno://") ? true : d.uri.startsWith(scope)
-    );
+  const inScope = docsResult.value.filter((d) => d.active);
   const filtered = options.filter
     ? filterDocumentsByMetadata(inScope, options.filter)
     : undefined;

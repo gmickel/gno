@@ -21,6 +21,10 @@ No tree redesign, network contract changes or changes to creation semantics.
 
 Typing in a synthetic 2,000-sibling tree rerendered 2,000 cards per key even when the pane had no DOM mutations.
 
+Keep the dialog mounted so a dismissed draft and a pending request survive both ways of reopening it. Clear the error on open and the name only on success. Verify that a pending request still navigates to the submitted collection and the returned path if the selection changes.
+
+In three interleaved Chromium comparisons with 2,000 folders, moving the draft into the dialog cut card renders per key from 2,000 to zero. Median browser task time fell from 44.33 to 2.30 ms per key. Input to first paint fell from 43.65 to 15.93 ms. Paint timing at 30 folders stayed within run-to-run variation.
+
 ## Open Questions
 
 None.
