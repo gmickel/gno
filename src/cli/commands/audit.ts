@@ -4,11 +4,7 @@
 import { chmod, mkdtemp, rename, rmdir, unlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
-import type {
-  AuditCategory,
-  AuditReport,
-  AuditRunResult,
-} from "../../core/audit";
+import type { AuditCategory, AuditReport } from "../../core/audit";
 import type { WorkspaceAuditProgress } from "../../core/audit-workspace";
 
 import { getIndexDbPath } from "../../app/constants";
@@ -21,11 +17,10 @@ import {
   resolveAuditMaxFindings,
   serializeAuditReportCanonical,
 } from "../../core/audit";
-import { runWorkspaceAudit } from "../../core/audit-workspace";
+import { runCliWorkspaceAudit } from "../../core/audit-workspace";
 import { normalizeTag, validateTag } from "../../core/tags";
 import { normalizeCollectionName } from "../../core/validation";
 import { windowsPrivatePath } from "../../core/windows-private-path";
-import { SqliteAdapter } from "../../store/sqlite/adapter";
 
 export interface AuditCommandOptions {
   category?: string;
@@ -151,42 +146,36 @@ export const audit = async (
       error: `Index database not found: ${dbPath}. Run gno index first.`,
     };
   }
-  const store = new SqliteAdapter();
-  const opened = store.openReadOnly(dbPath);
-  if (!opened.ok) {
-    return { success: false, invalid: false, error: opened.error.message };
-  }
-  try {
-    const result: AuditRunResult = await runWorkspaceAudit({
-      store,
-      config,
-      collections: config.collections,
-      indexName: options.indexName ?? "default",
-      categories,
-      collectionFilters: requestedCollections,
-      pathFilters: options.paths,
-      tagFilters: requestedTags,
-      maxFindings,
-      agePolicy:
-        options.maxAgeDays === undefined
-          ? undefined
-          : { maxAgeDays: options.maxAgeDays },
-      orphanRoots: options.orphanRoots,
-      orphanIgnorePrefixes: options.orphanIgnorePrefixes,
-      signal: options.signal,
-      onProgress: options.onProgress,
-    });
-    if (!result.ok) {
-      return { success: false, invalid: true, error: result.error };
-    }
+  const result = await runCliWorkspaceAudit(dbPath, {
+    config,
+    collections: config.collections,
+    indexName: options.indexName ?? "default",
+    categories,
+    collectionFilters: requestedCollections,
+    pathFilters: options.paths,
+    tagFilters: requestedTags,
+    maxFindings,
+    agePolicy:
+      options.maxAgeDays === undefined
+        ? undefined
+        : { maxAgeDays: options.maxAgeDays },
+    orphanRoots: options.orphanRoots,
+    orphanIgnorePrefixes: options.orphanIgnorePrefixes,
+    signal: options.signal,
+    onProgress: options.onProgress,
+  });
+  if (!result.ok) {
     return {
-      success: true,
-      report: result.report,
-      exitCode: auditExitCode(result.exit),
+      success: false,
+      invalid: result.exit === "invalid",
+      error: result.error,
     };
-  } finally {
-    await store.close();
   }
+  return {
+    success: true,
+    report: result.report,
+    exitCode: auditExitCode(result.exit),
+  };
 };
 
 export const formatAuditReport = (
