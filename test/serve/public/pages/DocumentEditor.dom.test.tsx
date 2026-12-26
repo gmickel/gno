@@ -1,12 +1,4 @@
 import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
-import {
   afterEach,
   beforeEach,
   describe,
@@ -17,7 +9,17 @@ import {
 } from "bun:test";
 import { forwardRef, useImperativeHandle } from "react";
 
-import { apiError, apiOk, setTestLocation } from "../../../helpers/dom";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  apiError,
+  apiOk,
+  setTestLocation,
+} from "../../../helpers/dom";
 
 const AUTOSAVE_WAIT_MS = 2_300;
 

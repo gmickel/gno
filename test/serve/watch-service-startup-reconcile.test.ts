@@ -14,12 +14,14 @@ import { join } from "node:path";
 
 import type { Collection } from "../../src/config/types";
 import type { CollectionSyncResult } from "../../src/ingestion";
+import type { CollectionWatchService } from "../../src/serve/watch-service";
 import type { SqliteAdapter } from "../../src/store/sqlite/adapter";
 
 import { defaultSyncService } from "../../src/ingestion";
-import { CollectionWatchService } from "../../src/serve/watch-service";
-import { safeRm } from "../helpers/cleanup";
+import { useWatchClock } from "./helpers/watch-clock";
 import { portableWatchOptions } from "./helpers/watch-portable-fixtures";
+
+const clock = useWatchClock();
 
 const originalSyncPaths = defaultSyncService.syncPaths.bind(defaultSyncService);
 const originalSyncCollection =
@@ -31,7 +33,7 @@ afterEach(async () => {
   defaultSyncService.syncCollection = originalSyncCollection;
   defaultSyncService.syncPaths = originalSyncPaths;
   for (const service of services.splice(0)) await service.dispose();
-  for (const root of roots.splice(0)) await safeRm(root);
+  for (const root of roots.splice(0)) await clock.cleanup(root);
 });
 
 function syncResult(
@@ -70,7 +72,7 @@ function startService(
     await syncCollection(
       target.name
     )) as unknown as typeof defaultSyncService.syncCollection;
-  const service = new CollectionWatchService({
+  const service = clock.create({
     ...portableWatchOptions(),
     collections,
     eventBus: null,
@@ -96,7 +98,7 @@ test("each watched collection gets one full reconcile at start", async () => {
     },
     { reconcileOnStart: true }
   );
-  await Bun.sleep(400);
+  await clock.advance(400);
   expect(synced.sort()).toEqual(["alpha", "beta"]);
   expect(service.getState().queuedCollections).toEqual([]);
 });
@@ -107,7 +109,7 @@ test("without reconcileOnStart the watcher only takes a baseline", async () => {
     synced.push(name);
     return syncResult({ collection: name });
   });
-  await Bun.sleep(400);
+  await clock.advance(400);
   expect(synced).toEqual([]);
 });
 
@@ -145,7 +147,7 @@ test("a file that keeps failing on its content is recorded once, never re-walked
     },
     { reconcileOnStart: true }
   );
-  await Bun.sleep(2_700);
+  await clock.advance(2_700);
   expect(fullReconciles).toBe(1);
   expect(retried).toEqual([]);
   expect(service.getState().queuedCollections).toEqual([]);
@@ -166,7 +168,7 @@ test("a walker-only failure (in errors, not file receipts) is recorded once", as
     },
     { reconcileOnStart: true }
   );
-  await Bun.sleep(2_700);
+  await clock.advance(2_700);
   expect(fullReconciles).toBe(1);
   expect(retried).toEqual([]);
 });
@@ -190,7 +192,7 @@ test("a collection-level store failure keeps the whole-collection retry", async 
     },
     { reconcileOnStart: true }
   );
-  await Bun.sleep(2_700);
+  await clock.advance(2_700);
   expect(fullReconciles).toBeGreaterThanOrEqual(2);
 });
 
@@ -221,7 +223,7 @@ test("an unverifiable collection is recorded once, not retried on a timer", asyn
     },
     { reconcileOnStart: true }
   );
-  await Bun.sleep(2_700);
+  await clock.advance(2_700);
   expect(fullReconciles).toBe(1);
 });
 
@@ -238,7 +240,7 @@ test("a store-side failure retries only that path, with backoff", async () => {
   );
   // Retries at ~+0.5 s and +1.5 s, then +3.5 s; a fixed 500 ms retry would
   // have made five or six attempts in this window.
-  await Bun.sleep(2_700);
+  await clock.advance(2_700);
   expect(fullReconciles).toBe(1);
   expect(retried.length).toBeGreaterThanOrEqual(1);
   expect(retried.length).toBeLessThanOrEqual(3);
@@ -256,7 +258,7 @@ test("a collection that cannot be watched queues no startup work", async () => {
       }) as never,
     }
   );
-  await Bun.sleep(200);
+  await clock.advance(200);
   const state = service.getState();
   expect(state.failedCollections.map(({ collection: name }) => name)).toEqual([
     "alpha",

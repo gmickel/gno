@@ -37,10 +37,6 @@ describe("canonicalize", () => {
     expect(canonicalize(input)).toBe("helloworld\ttab\n");
   });
 
-  test("preserves tabs", () => {
-    expect(canonicalize("hello\tworld")).toBe("hello\tworld\n");
-  });
-
   test("preserves newlines", () => {
     expect(canonicalize("hello\nworld")).toBe("hello\nworld\n");
   });

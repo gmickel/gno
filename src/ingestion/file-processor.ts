@@ -40,6 +40,8 @@ import { totalmem } from "node:os";
 
 import type { DocumentStructureSnapshot } from "../core/change-diff";
 import type {
+  FileOutcome,
+  FileRequest,
   PrepareFailure,
   PrepareFileRequest,
   PrepareOutcome,
@@ -61,7 +63,7 @@ export interface FileBudgetLimits {
 
 /** One file for the worker, with the shared slot it records its step in. */
 export interface FileWorkerRequest {
-  request: PrepareFileRequest;
+  request: FileRequest;
   /** Index into PREPARE_PHASES of the running step; -1 before the first. */
   phaseSlot: Int32Array;
 }
@@ -69,7 +71,7 @@ export interface FileWorkerRequest {
 /** Messages the processor posts while it prepares one file. */
 export type FileWorkerMessage =
   | { type: "previous"; structure: DocumentStructureSnapshot }
-  | { type: "done"; outcome: PrepareOutcome };
+  | { type: "done"; outcome: FileOutcome };
 
 /** Child messages add the running step (no shared memory across processes). */
 export type FileChildMessage =
@@ -187,7 +189,7 @@ interface Processor {
   clearHandlers(): void;
   /** Send one file; its messages go to `onMessage`. */
   run(
-    request: PrepareFileRequest,
+    request: FileRequest,
     onMessage: (message: FileWorkerMessage) => void,
     transferInputBytes?: boolean
   ): void;
@@ -581,7 +583,7 @@ const awaitReady = (active: Processor): Promise<string | null> => {
 
 /** Failure of a file whose message to or from the processor was lost. */
 function undeliverableFailure(
-  request: PrepareFileRequest,
+  request: FileRequest,
   kind: FileProcessorBackendKind,
   phase: string,
   failure: ProcessorFailure
@@ -599,10 +601,10 @@ function undeliverableFailure(
 }
 
 const runOne = async (
-  request: PrepareFileRequest,
+  request: FileRequest,
   budget: FileBudgetLimits,
   hooks: FileProcessorHooks
-): Promise<PrepareOutcome> => {
+): Promise<FileOutcome> => {
   let active: Processor;
   try {
     active = acquireProcessor();
@@ -626,10 +628,10 @@ const runOne = async (
   }
   hooks.onStarted?.();
   const startedAt = performance.now();
-  return new Promise<PrepareOutcome>((resolve) => {
+  return new Promise<FileOutcome>((resolve) => {
     let settled = false;
     let sampling = false;
-    const finish = (outcome: PrepareOutcome, keep: boolean): void => {
+    const finish = (outcome: FileOutcome, keep: boolean): void => {
       if (settled) return;
       settled = true;
       clearTimeout(deadline);
@@ -731,7 +733,17 @@ export function prepareInProcessor(
   request: PrepareFileRequest,
   budget: FileBudgetLimits,
   hooks: FileProcessorHooks
-): Promise<PrepareOutcome> {
+): Promise<PrepareOutcome>;
+export function prepareInProcessor(
+  request: FileRequest,
+  budget: FileBudgetLimits,
+  hooks: FileProcessorHooks
+): Promise<FileOutcome>;
+export function prepareInProcessor(
+  request: FileRequest,
+  budget: FileBudgetLimits,
+  hooks: FileProcessorHooks
+): Promise<FileOutcome> {
   const result = queue.then(() => runOne(request, budget, hooks));
   queue = result.catch(() => undefined);
   return result;

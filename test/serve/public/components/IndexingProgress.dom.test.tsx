@@ -1,10 +1,19 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import "../../../helpers/happy-dom";
+import {
+  afterEach,
+  beforeEach,
+  expect,
+  jest,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import {
   IndexingProgress,
   type JobStatus,
 } from "../../../../src/serve/public/components/IndexingProgress";
+import { act, cleanup, render, screen } from "../../../helpers/dom";
 
 // Other UI suites replace this component and apiFetch with process-global module
 // mocks. Run this real-fetch lifecycle regression in a fresh Bun test process.
@@ -53,6 +62,7 @@ if (process.env.GNO_INDEXING_PROGRESS_TEST_CHILD !== "1") {
   };
 
   beforeEach(() => {
+    jest.useFakeTimers();
     pending.length = 0;
     const fakeFetch = (_input: RequestInfo | URL, init?: RequestInit) => {
       return new Promise<Response>((resolve, reject) => {
@@ -69,7 +79,14 @@ if (process.env.GNO_INDEXING_PROGRESS_TEST_CHILD !== "1") {
     cleanup();
     timeoutSpy.mockRestore();
     fetchSpy.mockRestore();
+    jest.useRealTimers();
   });
+
+  function advanceTime(ms: number) {
+    act(() => {
+      jest.advanceTimersByTime(ms);
+    });
+  }
 
   async function settle(
     request: PendingRequest,
@@ -136,9 +153,9 @@ if (process.env.GNO_INDEXING_PROGRESS_TEST_CHILD !== "1") {
     await settle(pending[0]!, { ...running, status: "queued" });
     expect(screen.getByText("Queued behind another indexing job")).toBeTruthy();
     expect(timeoutSpy.mock.calls.length).toBe(scheduled + 1);
-    await act(async () => {
-      await Bun.sleep(1100);
-    });
+    advanceTime(999);
+    expect(pending).toHaveLength(1);
+    advanceTime(1);
     expect(pending).toHaveLength(2);
     await settle(pending[1]!, completed);
     expect(screen.getByText("Indexing complete")).toBeTruthy();
@@ -163,14 +180,15 @@ if (process.env.GNO_INDEXING_PROGRESS_TEST_CHILD !== "1") {
     await settle(current, running);
     expect(screen.getByText("Indexing in progress")).toBeTruthy();
     expect(timeoutSpy.mock.calls.length).toBe(scheduled + 1);
-    // Cross the real poll interval: only the surviving owner sends a request.
-    await act(async () => {
-      await Bun.sleep(1100);
-    });
+    advanceTime(999);
+    expect(pending).toHaveLength(4);
+    advanceTime(1);
     expect(pending).toHaveLength(5);
     await settle(pending[4]!, running);
+    expect(timeoutSpy.mock.calls.length).toBe(scheduled + 2);
     view.unmount();
-    await Bun.sleep(1100);
+    expect(jest.getTimerCount()).toBe(0);
+    advanceTime(1000);
     expect(pending).toHaveLength(5);
   });
 }
