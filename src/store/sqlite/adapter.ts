@@ -292,6 +292,40 @@ const PRINTABLE_ASCII_URI = /^[ -~]+$/;
 // On a shuffled 100k index, range reads beat scans at 4k matches but lost at 8k.
 const URI_INDEX_MATCH_LIMIT = 4096;
 
+// Drop redundant probes only. The audit scope and its fingerprints still use
+// every declared prefix, including descendants listed before their ancestors.
+function auditPathRoots(prefixes: readonly string[]): string[] {
+  // Sort with the separator so "a-other" cannot split "a" from "a/b".
+  const paths = prefixes.map((path) => `${path}/`).sort();
+  const roots: string[] = [];
+  let previous: string | undefined;
+  for (const path of paths) {
+    if (previous && path.startsWith(previous)) continue;
+    roots.push(path.slice(0, -1));
+    previous = path;
+  }
+  return roots;
+}
+
+// Drive the two (collection, path) indexes from the requested paths. Separate
+// equality and range probes keep both parts of each index usable. In BINARY
+// order '0' immediately follows '/', so the range covers only descendants.
+const AUDIT_PATH_IDS_SQL = `d.id IN (
+    WITH scope AS (SELECT ? AS name, value AS path FROM json_each(?))
+    SELECT id FROM scope s CROSS JOIN documents x ON x.collection = s.name
+    WHERE x.rel_path = s.path AND x.active = 1 AND NULLIF(x.record_source_path, '') IS NULL
+    UNION ALL
+    SELECT id FROM scope s CROSS JOIN documents x ON x.collection = s.name
+    WHERE x.rel_path >= s.path || '/' AND x.rel_path < s.path || '0'
+      AND x.active = 1 AND NULLIF(x.record_source_path, '') IS NULL
+    UNION ALL
+    SELECT id FROM scope s CROSS JOIN documents x ON x.collection = s.name
+    WHERE x.record_source_path = s.path AND x.record_source_path <> ''
+    UNION ALL
+    SELECT id FROM scope s CROSS JOIN documents x ON x.collection = s.name
+    WHERE x.record_source_path >= s.path || '/' AND x.record_source_path < s.path || '0'
+  )`;
+
 /**
  * Effective physical source path for watcher fallback queries.
  * Record-container logical rows resolve to their source container path.
@@ -2703,18 +2737,36 @@ export class SqliteAdapter implements StorePort, SqliteDbProvider {
       const db = this.ensureOpen();
       const conditions = ["d.active = 1"];
       const params: (string | number)[] = [];
-      if (options.collections.length > 0) {
-        conditions.push("d.collection IN (SELECT value FROM json_each(?))");
-        params.push(JSON.stringify(options.collections));
-      }
-      if (options.pathPrefixes.length > 0) {
-        conditions.push(`EXISTS (
-          SELECT 1 FROM json_each(?) prefix
-          WHERE COALESCE(NULLIF(d.record_source_path, ''), d.rel_path) = prefix.value
-             OR (substr(COALESCE(NULLIF(d.record_source_path, ''), d.rel_path), 1, length(prefix.value)) = prefix.value
-               AND substr(COALESCE(NULLIF(d.record_source_path, ''), d.rel_path), length(prefix.value) + 1, 1) = '/')
-        )`);
-        params.push(JSON.stringify(options.pathPrefixes));
+      // Avoid a collection × path product for many small collections. SQLite
+      // length/substr also stop at NUL, unlike a binary range.
+      const collection =
+        options.collections.length === 1 ? options.collections[0] : undefined;
+      const roots =
+        collection &&
+        options.pathPrefixes.length > 1 &&
+        options.pathPrefixes.every(
+          (path) => !path.includes("\0") && path.isWellFormed()
+        )
+          ? auditPathRoots(options.pathPrefixes)
+          : undefined;
+      if (collection && roots && roots.length > 1) {
+        conditions.push(AUDIT_PATH_IDS_SQL);
+        params.push(collection, JSON.stringify(roots));
+      } else {
+        if (options.collections.length > 0) {
+          conditions.push("d.collection IN (SELECT value FROM json_each(?))");
+          params.push(JSON.stringify(options.collections));
+        }
+        const paths = roots ?? options.pathPrefixes;
+        if (paths.length > 0) {
+          conditions.push(`EXISTS (
+            SELECT 1 FROM json_each(?) prefix
+            WHERE COALESCE(NULLIF(d.record_source_path, ''), d.rel_path) = prefix.value
+               OR (substr(COALESCE(NULLIF(d.record_source_path, ''), d.rel_path), 1, length(prefix.value)) = prefix.value
+                 AND substr(COALESCE(NULLIF(d.record_source_path, ''), d.rel_path), length(prefix.value) + 1, 1) = '/')
+          )`);
+          params.push(JSON.stringify(paths));
+        }
       }
       if (options.tags.length > 0) {
         conditions.push(`NOT EXISTS (
