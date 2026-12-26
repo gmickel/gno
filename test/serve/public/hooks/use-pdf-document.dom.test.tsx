@@ -1,4 +1,5 @@
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+// pdfjs reads DOMMatrix when the PDF modules load.
+import "../../../helpers/happy-dom";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { StrictMode, type ReactNode } from "react";
 
@@ -10,6 +11,7 @@ import {
   type PdfFallbackReason,
   type PdfTransportHint,
 } from "../../../../src/serve/public/lib/pdf";
+import { act, cleanup, renderHook, waitFor } from "../../../helpers/dom";
 
 type Deferred<T> = {
   promise: Promise<T>;

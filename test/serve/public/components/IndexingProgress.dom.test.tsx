@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import "../../../helpers/happy-dom";
 import {
   afterEach,
   beforeEach,
@@ -13,6 +13,7 @@ import {
   IndexingProgress,
   type JobStatus,
 } from "../../../../src/serve/public/components/IndexingProgress";
+import { act, cleanup, render, screen } from "../../../helpers/dom";
 
 // Other UI suites replace this component and apiFetch with process-global module
 // mocks. Run this real-fetch lifecycle regression in a fresh Bun test process.

@@ -1,13 +1,15 @@
-import { act, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 
 import { buildBrowseTree } from "../../../../src/serve/browse-tree";
 import { emitWorkspaceActionRequest } from "../../../../src/serve/public/lib/workspace-events";
 import {
+  act,
   apiError,
   apiOk,
   renderWithUser,
+  screen,
   setTestLocation,
+  waitFor,
 } from "../../../helpers/dom";
 
 const apiFetch =

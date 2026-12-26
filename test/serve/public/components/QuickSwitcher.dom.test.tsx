@@ -1,8 +1,7 @@
-import { screen } from "@testing-library/react";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { RECENT_DOCS_STORAGE_KEY } from "../../../../src/serve/public/lib/navigation-state";
-import { apiOk, renderWithUser } from "../../../helpers/dom";
+import { screen, apiOk, renderWithUser } from "../../../helpers/dom";
 
 const apiFetch = mock(async (..._args: unknown[]) => apiOk<unknown>({}));
 
