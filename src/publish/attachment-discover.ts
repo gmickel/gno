@@ -176,6 +176,8 @@ export const discoverImageOccurrences = (
   markdown: string,
   options: DiscoverImageOptions = {}
 ): DiscoveredImageRef[] => {
+  if (!markdown.includes("!")) return [];
+
   const scan = scanMarkdownAst(markdown);
   const frontmatter =
     options.excludeFrontmatter === false

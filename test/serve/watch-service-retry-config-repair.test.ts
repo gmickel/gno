@@ -18,9 +18,10 @@ import type { CollectionSyncResult } from "../../src/ingestion";
 import type { SqliteAdapter } from "../../src/store/sqlite/adapter";
 
 import { defaultSyncService } from "../../src/ingestion";
-import { CollectionWatchService } from "../../src/serve/watch-service";
-import { safeRm } from "../helpers/cleanup";
+import { useWatchClock } from "./helpers/watch-clock";
 import { portableWatchOptions } from "./helpers/watch-portable-fixtures";
+
+const clock = useWatchClock();
 
 const originalSyncPaths = defaultSyncService.syncPaths.bind(defaultSyncService);
 const originalSyncCollection =
@@ -86,7 +87,7 @@ async function watchFailingNote(repairFixesSync: boolean) {
     exclude: [],
   };
   let emit: ((eventType: string, filename: string | null) => void) | undefined;
-  const service = new CollectionWatchService({
+  const service = clock.create({
     ...portableWatchOptions(),
     collections: [collection],
     eventBus: null,
@@ -108,7 +109,7 @@ async function watchFailingNote(repairFixesSync: boolean) {
     }) as never,
   });
   service.start();
-  await Bun.sleep(60);
+  await clock.advance(60);
   return {
     touch: () => emit?.("change", "note.md"),
     attemptsAfterRepair: () => attemptsAfterRepair,
@@ -119,7 +120,7 @@ async function watchFailingNote(repairFixesSync: boolean) {
     },
     cleanup: async () => {
       await service.dispose();
-      await safeRm(root);
+      await clock.cleanup(root);
     },
   };
 }
@@ -130,9 +131,9 @@ describe("watcher config repair during a failure backoff", () => {
     try {
       watch.touch();
       // Failures at ~0, +0.5 s, +1.5 s; the next retry is not due until +3.5 s.
-      await Bun.sleep(1_800);
+      await clock.advance(1_800);
       watch.repairConfig();
-      await Bun.sleep(400);
+      await clock.advance(400);
       expect(watch.attemptsAfterRepair()).toBe(1);
     } finally {
       await watch.cleanup();
@@ -143,11 +144,11 @@ describe("watcher config repair during a failure backoff", () => {
     const watch = await watchFailingNote(false);
     try {
       watch.touch();
-      await Bun.sleep(1_800);
+      await clock.advance(1_800);
       watch.repairConfig();
       // A repair that did not fix the cause retries 500 ms after its first
       // failure, not after the 4 s a fourth consecutive failure would earn.
-      await Bun.sleep(900);
+      await clock.advance(900);
       expect(watch.attemptsAfterRepair()).toBe(2);
     } finally {
       await watch.cleanup();

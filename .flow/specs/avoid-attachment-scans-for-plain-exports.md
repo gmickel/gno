@@ -21,6 +21,8 @@ No policy, permission or network changes. No deployment or publication.
 
 A 50,000-file synthetic tree spent almost all its local export time enumerating basenames. Independent checks ruled out replacing an empty index with null and skipping scans for text that might gain an attachment during sanitization.
 
+Keep the full sanitizer with an empty map only when the raw note contains no `!`. Removing a private image can join `!` and `[[` into an embed. Seven paired loopback requests at 50,000 siblings measured median times of 116.2 ms before and 4.7 ms after. A filesystem watch confirmed that only plain single-note exports stopped opening a sibling directory.
+
 ## Open Questions
 
 None.
